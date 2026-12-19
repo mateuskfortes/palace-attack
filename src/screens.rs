@@ -1,0 +1,49 @@
+mod controller_navigation;
+mod in_game;
+mod main_menu;
+mod menu_button;
+mod menu_layout;
+mod palette;
+mod settings;
+
+use bevy::input_focus::tab_navigation::TabNavigationPlugin;
+use bevy::prelude::*;
+
+#[derive(States, Debug, Clone, Copy, Default, Eq, Hash, PartialEq)]
+pub(crate) enum Screen {
+    #[default]
+    MainMenu,
+    Settings,
+    InGame,
+}
+
+#[derive(Component)]
+struct ScreenRoot;
+
+fn despawn_screen(mut commands: Commands, roots: Query<Entity, With<ScreenRoot>>) {
+    for root in &roots {
+        commands.entity(root).despawn();
+    }
+}
+
+pub(crate) struct ScreensPlugin;
+
+impl Plugin for ScreensPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_state::<Screen>()
+            .add_systems(OnEnter(Screen::MainMenu), spawn_menu_camera)
+            .add_systems(OnEnter(Screen::Settings), spawn_menu_camera)
+            .add_plugins(TabNavigationPlugin)
+            .add_plugins(controller_navigation::ControllerNavigationPlugin)
+            .add_plugins((
+                main_menu::MainMenuPlugin,
+                menu_button::MenuButtonPlugin,
+                settings::SettingsPlugin,
+                in_game::InGamePlugin,
+            ));
+    }
+}
+
+fn spawn_menu_camera(mut commands: Commands, screen: Res<State<Screen>>) {
+    commands.spawn((Camera2d, DespawnOnExit(*screen.get())));
+}

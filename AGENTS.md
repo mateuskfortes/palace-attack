@@ -1,0 +1,133 @@
+# Instruções do projeto
+
+## Contexto
+
+Este repositório será um jogo 3D em primeira pessoa, feito com Bevy e Rust. A jogabilidade combina produção e logística de fábrica com defesa contra ondas de inimigos.
+
+Direção estética: combinar 3D pictórico, com referências painterly e impressionistas, Cozy Fantasy e aparência de diorama/miniatura.
+
+O menu inicial e Configurações usam a [paleta Rosé Pine Dawn](docs/design/paleta-menu.md).
+
+Plataformas-alvo: a versão inicial será para Linux, o suporte a Windows virá em breve e Android é uma meta futura. Evite acoplar a lógica do jogo a um sistema operacional; isole adaptações específicas de plataforma quando forem necessárias.
+
+O desenvolvimento inicial será singleplayer, com multiplayer planejado para o futuro. Para facilitar essa evolução, mantenha as regras da simulação separadas da entrada local e da apresentação; não presuma que existe apenas um jogador. Não adicione infraestrutura de rede até o multiplayer entrar no escopo de implementação.
+
+## Organização aprovada
+
+Use esta estrutura como referência ao adicionar código. Crie arquivos quando houver implementação para eles; não adicione arquivos vazios só para preencher a árvore.
+
+```text
+Cargo.toml
+README.md
+AGENTS.md
+.cargo/
+└── config.toml
+.github/
+└── workflows/
+assets/
+├── audio/
+├── data/
+│   ├── enemies/
+│   ├── items/
+│   ├── machines/
+│   ├── recipes/
+│   └── towers/
+├── fonts/
+│   ├── DejaVuSans.ttf
+│   ├── DejaVuSerif.ttf
+│   └── COPYRIGHT-DejaVu.txt
+├── materials/
+├── models/
+│   ├── blender/
+│   │   └── cozy_ornamental_tree.blend
+│   └── final/
+│       └── cozy_ornamental_tree.glb
+├── scenes/
+├── textures/
+└── ui/
+    └── menu-workshop.png
+docs/
+├── design/
+│   ├── paleta-menu.md
+│   └── paleta-menu.png
+├── technical/
+    └── assets.md
+src/
+├── main.rs
+├── app.rs
+├── game.rs
+├── asset_tracking.rs
+├── audio.rs
+├── dev_tools.rs
+├── screens.rs
+├── screens/
+│   ├── controller_navigation.rs
+│   ├── loading.rs
+│   ├── main_menu.rs
+│   ├── menu_button.rs
+│   ├── menu_layout.rs
+│   ├── palette.rs
+│   ├── settings.rs
+│   ├── in_game.rs
+│   └── pause_menu.rs
+├── ui.rs
+├── ui/
+│   ├── hud.rs
+│   ├── build_menu.rs
+│   ├── inventory.rs
+│   └── notifications.rs
+├── gameplay.rs
+└── gameplay/
+    ├── player.rs
+    ├── player/
+    │   ├── input.rs
+    │   ├── movement.rs
+    │   ├── camera.rs
+    │   ├── tools.rs
+    │   └── interaction.rs
+    ├── world.rs
+    ├── world/
+    │   ├── chunks.rs
+    │   ├── grid.rs
+    │   ├── grid_debug.rs
+    │   ├── terrain.rs
+    │   └── spawning.rs
+    ├── building.rs
+    ├── building/
+    │   ├── placement.rs
+    │   ├── construction.rs
+    │   └── validation.rs
+    ├── factory.rs
+    ├── factory/
+    │   ├── items.rs
+    │   ├── inventory.rs
+    │   ├── recipes.rs
+    │   ├── production.rs
+    │   └── logistics.rs
+    ├── combat.rs
+    └── combat/
+        ├── towers.rs
+        ├── enemies.rs
+        ├── waves.rs
+        ├── targeting.rs
+        └── projectiles.rs
+tests/
+├── factory_simulation.rs
+└── combat_simulation.rs
+```
+
+## Convenções de código
+
+- Em caso de qualquer dúvida ou problema de escalabilidade, pare o trabalho relacionado e consulte o usuário antes de prosseguir.
+- `main.rs` monta e executa o `App`; `app.rs` configura a aplicação; `game.rs` registra as funcionalidades do jogo.
+- Organize o código por funcionalidade. Cada módulo principal (`factory.rs`, `combat.rs`, `player.rs` e outros) registra sua própria lógica no Bevy e pode declarar submódulos na pasta de mesmo nome.
+- Se uma funcionalidade não se encaixar naturalmente nos módulos existentes, crie um novo módulo no nível apropriado em vez de forçá-la em outro; atualize esta estrutura quando isso acontecer.
+- Prefira a convenção Rust `feature.rs` com submódulos em `feature/`; não use `mod.rs`.
+- Agrupe sistemas relacionados à mesma mecânica. Separe componentes, recursos ou sistemas em arquivos próprios quando isso melhorar a navegação, sem criar arquivos genéricos por obrigação.
+- Mantenha módulos privados por padrão e exponha apenas o necessário entre funcionalidades.
+- Agrupe assets por tipo e dados de jogo por domínio em `assets/data/`.
+- Guarde arquivos-fonte editáveis do Blender em `assets/models/blender/` e modelos exportados para o jogo em `assets/models/final/`; use nomes descritivos em `snake_case` e caminhos do Bevy relativos a `assets/`.
+- Registre construções pelo retângulo que ocupam na grade XZ. Cada célula mede metade da altura de referência do jogador, e cada chunk tem 16 × 16 células. O chão e as superfícies fixas ficam fora do índice de construções.
+- Teste regras determinísticas de fábrica e combate sem depender da renderização. Coloque testes de integração em `tests/` e testes menores junto do módulo correspondente.
+- Comece com um pacote Cargo. Só introduza um workspace ou crates separados quando houver uma fronteira concreta de compilação ou dependência.
+- Não adicione dependências, formatos de dados ou infraestrutura de build sem uma necessidade definida pelo jogo.

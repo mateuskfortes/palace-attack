@@ -1,0 +1,51 @@
+mod chunks;
+pub(crate) mod grid;
+mod grid_debug;
+
+use bevy::prelude::*;
+
+/// A superfície caminhável é o retângulo no plano XZ local da entidade.
+#[derive(Component)]
+pub(crate) struct WalkableSurface {
+    pub(crate) size: Vec2,
+}
+
+impl WalkableSurface {
+    pub(super) fn height_at(&self, transform: &GlobalTransform, x: f32, z: f32) -> Option<f32> {
+        let normal = transform.up();
+        if normal.y <= 0.0 {
+            return None;
+        }
+
+        let origin = transform.translation();
+        let y = origin.y - (normal.x * (x - origin.x) + normal.z * (z - origin.z)) / normal.y;
+        let local = transform
+            .affine()
+            .inverse()
+            .transform_point3(Vec3::new(x, y, z));
+        (local
+            .xz()
+            .abs()
+            .cmple(self.size * 0.5 + Vec2::splat(0.001))
+            .all())
+        .then_some(y)
+    }
+}
+
+pub(crate) struct WorldPlugin;
+
+impl Plugin for WorldPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<grid_debug::GridDebug>()
+            .add_systems(
+                OnEnter(crate::screens::Screen::InGame),
+                grid_debug::configure,
+            )
+            .add_systems(
+                Update,
+                (grid_debug::toggle, grid_debug::draw)
+                    .chain()
+                    .run_if(in_state(crate::screens::Screen::InGame)),
+            );
+    }
+}

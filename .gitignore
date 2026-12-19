@@ -1,0 +1,6 @@
+/target/
+/.unslop-anything/
+*.blend1
+*.blend2
+.DS_Store
+Thumbs.db

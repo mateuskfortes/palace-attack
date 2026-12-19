@@ -1,0 +1,97 @@
+use bevy::{
+    input::mouse::AccumulatedMouseMotion,
+    prelude::*,
+    window::{CursorGrabMode, CursorOptions, PrimaryWindow},
+};
+
+const MOUSE_SENSITIVITY: f32 = 0.0025;
+const STICK_LOOK_SPEED: f32 = 2.4;
+const STICK_DEADZONE: f32 = 0.18;
+
+#[derive(Component, Default)]
+pub(super) struct LocalInput {
+    pub(super) movement: Vec2,
+    pub(super) look: Vec2,
+    pub(super) jump: bool,
+}
+
+pub(super) fn capture_cursor(mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>) {
+    cursor.grab_mode = CursorGrabMode::Locked;
+    cursor.visible = false;
+}
+
+pub(super) fn release_cursor(mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>) {
+    cursor.grab_mode = CursorGrabMode::None;
+    cursor.visible = true;
+}
+
+pub(super) fn read_controls(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mouse_motion: Res<AccumulatedMouseMotion>,
+    time: Res<Time>,
+    gamepads: Query<&Gamepad>,
+    window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+    mut players: Query<&mut LocalInput>,
+) {
+    let (window, mut cursor) = window.into_inner();
+    let was_captured = cursor.grab_mode != CursorGrabMode::None;
+    let captured = window.focused
+        && !keyboard.just_pressed(KeyCode::Escape)
+        && (was_captured || mouse.just_pressed(MouseButton::Left));
+
+    let grab_mode = if captured {
+        CursorGrabMode::Locked
+    } else {
+        CursorGrabMode::None
+    };
+    if cursor.grab_mode != grab_mode || cursor.visible == captured {
+        cursor.grab_mode = grab_mode;
+        cursor.visible = !captured;
+    }
+
+    let accepts_keyboard = was_captured && captured;
+    let axis = |positive, negative| {
+        f32::from(keyboard.pressed(positive)) - f32::from(keyboard.pressed(negative))
+    };
+    let gamepad = gamepads.iter().next();
+    let stick = |value: Vec2| {
+        let magnitude = value.length();
+        if magnitude <= STICK_DEADZONE {
+            Vec2::ZERO
+        } else {
+            value.normalize() * ((magnitude - STICK_DEADZONE) / (1.0 - STICK_DEADZONE))
+        }
+    };
+    for mut input in &mut players {
+        let keyboard_move = if accepts_keyboard {
+            Vec2::new(
+                axis(KeyCode::KeyD, KeyCode::KeyA),
+                axis(KeyCode::KeyW, KeyCode::KeyS),
+            )
+        } else {
+            Vec2::ZERO
+        };
+        let gamepad_move = gamepad
+            .map(Gamepad::left_stick)
+            .map(|stick| Vec2::new(stick.x, stick.y))
+            .map(stick)
+            .unwrap_or_default();
+        let gamepad_look = gamepad
+            .map(Gamepad::right_stick)
+            .map(|stick| Vec2::new(stick.x, -stick.y))
+            .map(stick)
+            .unwrap_or_default();
+
+        *input = LocalInput {
+            movement: (keyboard_move + gamepad_move).clamp_length_max(1.0),
+            look: if accepts_keyboard {
+                mouse_motion.delta * MOUSE_SENSITIVITY
+            } else {
+                Vec2::ZERO
+            } + gamepad_look * STICK_LOOK_SPEED * time.delta_secs(),
+            jump: accepts_keyboard && keyboard.just_pressed(KeyCode::Space)
+                || gamepad.is_some_and(|gamepad| gamepad.just_pressed(GamepadButton::South)),
+        };
+    }
+}

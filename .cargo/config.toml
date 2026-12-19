@@ -1,0 +1,3 @@
+[build]
+# Limita a memória usada pela compilação paralela do Bevy.
+jobs = 3
