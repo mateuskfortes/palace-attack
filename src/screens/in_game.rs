@@ -3,10 +3,11 @@ use bevy::{
     input_focus::tab_navigation::TabIndex,
     ui_widgets::{Activate, observe},
 };
+use std::f32::consts::FRAC_PI_2;
 
 use crate::gameplay::world::{
     WalkableSurface,
-    grid::{Footprint, GRID_WIDTH, GridPose, GridTurn, WorldGrid},
+    grid::{CELL_SIZE, Footprint, GRID_WIDTH, GridPose, GridTurn, WorldGrid},
 };
 
 use super::{
@@ -22,9 +23,10 @@ impl Plugin for InGamePlugin {
             .init_resource::<BuildArea>()
             .add_systems(
                 OnEnter(Screen::InGame),
-                (spawn_test_area, spawn_build_controls),
+                (spawn_test_area, spawn_build_controls, spawn_preview),
             )
-            .add_systems(Update, build_hotkeys.run_if(in_state(Screen::InGame)));
+            .add_systems(Update, build_hotkeys.run_if(in_state(Screen::InGame)))
+            .add_systems(PostUpdate, update_preview.run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -43,6 +45,17 @@ struct BuildSelection {
 
 #[derive(Resource, Default)]
 struct BuildArea(Option<Entity>);
+
+#[derive(Resource)]
+struct PreviewAssets {
+    conveyor: Handle<Mesh>,
+    chest: Handle<Mesh>,
+    valid: Handle<StandardMaterial>,
+    invalid: Handle<StandardMaterial>,
+}
+
+#[derive(Component)]
+struct BuildPreview;
 
 #[derive(Clone, Copy, Component)]
 struct BuildActionComponent(BuildActionKind);
@@ -201,10 +214,10 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
         ))
         .with_children(|root| {
             for (label, action, index) in [
-                ("Esteira · 1×1", BuildActionKind::Conveyor, 0),
-                ("Baú · 2×2", BuildActionKind::Chest, 1),
-                ("Colocar · E", BuildActionKind::Place, 2),
-                ("Girar · R", BuildActionKind::Rotate, 3),
+                ("Esteira · 1 / ←", BuildActionKind::Conveyor, 0),
+                ("Baú · 2 / →", BuildActionKind::Chest, 1),
+                ("Colocar · E / RT", BuildActionKind::Place, 2),
+                ("Girar · R / B", BuildActionKind::Rotate, 3),
             ] {
                 root.spawn((
                     menu_button(label, font.clone(), MenuButton::Secondary),
@@ -225,7 +238,7 @@ fn on_build_control(
     mut grid: ResMut<WorldGrid>,
     area: Res<BuildArea>,
     camera_parents: Query<&ChildOf, With<Camera3d>>,
-    bodies: Query<&Transform>,
+    bodies: Query<&Transform, Without<BuildPreview>>,
 ) {
     let Ok(action) = action.get(event.entity) else {
         return;
@@ -244,16 +257,10 @@ fn on_build_control(
             let Ok(body) = bodies.get(parent.parent()) else {
                 return;
             };
-            let direction = body.rotation * Vec3::NEG_Z;
-            let target = body.translation + direction * 2.0;
-            let target_cell = (target.xz() + Vec2::splat(GRID_WIDTH * 0.5)).floor();
-            if !target_cell.cmpge(Vec2::ZERO).all()
-                || !target_cell.cmplt(Vec2::splat(GRID_WIDTH)).all()
-            {
+            let Some((footprint, pose)) = selected_placement(&selection, body) else {
                 return;
-            }
-            let target_cell = target_cell.as_uvec2();
-            let (size, model, name) = match selection.kind {
+            };
+            let (_, model, name) = match selection.kind {
                 BuildKind::Conveyor => {
                     (UVec2::ONE, "models/final/cozy_conveyor_belt.glb", "Esteira")
                 }
@@ -263,30 +270,11 @@ fn on_build_control(
                     "Baú",
                 ),
             };
-            let turn = match selection.quarter_turns {
-                0 => GridTurn::Zero,
-                1 => GridTurn::Clockwise90,
-                2 => GridTurn::Clockwise180,
-                _ => GridTurn::Clockwise270,
-            };
-            let rotated_size = match selection.quarter_turns % 2 {
-                0 => size,
-                _ => UVec2::new(size.y, size.x),
-            };
-            let Some(start) = target_cell.checked_sub(rotated_size / 2) else {
-                return;
-            };
-            let footprint = Footprint::rectangle(size).expect("footprinto válido");
             let scene = GltfAssetLabel::Scene(0).from_asset(model);
             let _ = grid.place(
                 &mut commands,
                 &footprint,
-                GridPose {
-                    start,
-                    turn,
-                    height: 0.0,
-                    local_rotation: Quat::IDENTITY,
-                },
+                pose,
                 (
                     ChildOf(area),
                     Name::new(name),
@@ -295,6 +283,132 @@ fn on_build_control(
             );
         }
     }
+}
+
+fn selected_placement(
+    selection: &BuildSelection,
+    body: &Transform,
+) -> Option<(Footprint, GridPose)> {
+    let size = match selection.kind {
+        BuildKind::Conveyor => UVec2::ONE,
+        BuildKind::Chest => UVec2::splat(2),
+    };
+    let turn = match selection.quarter_turns {
+        0 => GridTurn::Zero,
+        1 => GridTurn::Clockwise90,
+        2 => GridTurn::Clockwise180,
+        _ => GridTurn::Clockwise270,
+    };
+    let rotated_size = match selection.quarter_turns % 2 {
+        0 => size,
+        _ => UVec2::new(size.y, size.x),
+    };
+    let target = body.translation + body.rotation * Vec3::NEG_Z * 2.0;
+    let target_cell = (target.xz() + Vec2::splat(GRID_WIDTH * 0.5)) / CELL_SIZE;
+    let target_cell = target_cell.floor();
+    if !target_cell.cmpge(Vec2::ZERO).all()
+        || !target_cell.cmplt(Vec2::splat(GRID_WIDTH / CELL_SIZE)).all()
+    {
+        return None;
+    }
+    let Some(start) = target_cell.as_uvec2().checked_sub(rotated_size / 2) else {
+        return None;
+    };
+
+    Some((
+        Footprint::rectangle(size).ok()?,
+        GridPose {
+            start,
+            turn,
+            height: 0.0,
+            local_rotation: Quat::IDENTITY,
+        },
+    ))
+}
+
+fn spawn_preview(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let valid = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.24, 0.84, 0.58, 0.42),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
+    let invalid = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.94, 0.28, 0.30, 0.42),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
+    let conveyor = meshes.add(Plane3d::default().mesh().size(0.94, 0.94));
+    let chest = meshes.add(Plane3d::default().mesh().size(1.94, 1.94));
+    commands.insert_resource(PreviewAssets {
+        conveyor: conveyor.clone(),
+        chest,
+        valid: valid.clone(),
+        invalid,
+    });
+    commands.spawn((
+        Name::new("Prévia de construção"),
+        BuildPreview,
+        Mesh3d(conveyor),
+        MeshMaterial3d(valid),
+        Transform::from_xyz(0.0, 0.035, 0.0),
+        Visibility::Hidden,
+        DespawnOnExit(Screen::InGame),
+    ));
+}
+
+fn update_preview(
+    selection: Res<BuildSelection>,
+    assets: Res<PreviewAssets>,
+    grid: Res<WorldGrid>,
+    camera_parents: Query<&ChildOf, With<Camera3d>>,
+    bodies: Query<&Transform, Without<BuildPreview>>,
+    preview: Single<
+        (
+            &mut Transform,
+            &mut Mesh3d,
+            &mut MeshMaterial3d<StandardMaterial>,
+            &mut Visibility,
+        ),
+        With<BuildPreview>,
+    >,
+) {
+    let (mut transform, mut mesh, mut material, mut visibility) = preview.into_inner();
+    let Ok(parent) = camera_parents.single() else {
+        *visibility = Visibility::Hidden;
+        return;
+    };
+    let Ok(body) = bodies.get(parent.parent()) else {
+        *visibility = Visibility::Hidden;
+        return;
+    };
+    let Some((footprint, pose)) = selected_placement(&selection, body) else {
+        *visibility = Visibility::Hidden;
+        return;
+    };
+    let size = footprint.world_size();
+    let turn = -(selection.quarter_turns as f32) * FRAC_PI_2;
+    let center = (pose.start.as_vec2() + Vec2::splat(0.5)) * CELL_SIZE
+        + (size - Vec2::ONE) * 0.5 * CELL_SIZE
+        - Vec2::splat(GRID_WIDTH * 0.5);
+    transform.translation.x = center.x;
+    transform.translation.z = center.y;
+    transform.rotation = Quat::from_rotation_y(turn);
+    mesh.0 = match selection.kind {
+        BuildKind::Conveyor => assets.conveyor.clone(),
+        BuildKind::Chest => assets.chest.clone(),
+    };
+    material.0 = if grid.can_place(&footprint, pose) {
+        assets.valid.clone()
+    } else {
+        assets.invalid.clone()
+    };
+    *visibility = Visibility::Visible;
 }
 
 fn build_hotkeys(

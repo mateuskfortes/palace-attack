@@ -97,6 +97,7 @@ impl GridTurn {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct GridPose {
     /// Minimum X and Z of the footprint after the turn.
     pub(crate) start: UVec2,
@@ -122,6 +123,10 @@ pub(crate) struct WorldGrid {
 }
 
 impl WorldGrid {
+    pub(crate) fn can_place(&self, footprint: &Footprint, pose: GridPose) -> bool {
+        self.cells_for(footprint, pose).is_ok()
+    }
+
     pub(crate) fn place(
         &mut self,
         commands: &mut Commands,
@@ -129,22 +134,8 @@ impl WorldGrid {
         pose: GridPose,
         bundle: impl Bundle,
     ) -> Result<Entity, PlacementError> {
-        let bounds = UVec2::splat(GRID_SIDE);
+        let cells = self.cells_for(footprint, pose)?;
         let size = pose.turn.size(footprint.size);
-        // The bounds hug the occupied cells, so this also checks every rotated cell.
-        if !pose.start.cmplt(bounds).all() || !size.cmple(bounds - pose.start).all() {
-            return Err(PlacementError::OutsideGrid);
-        }
-
-        let mut cells = Vec::with_capacity(footprint.cells.len());
-        for &offset in &footprint.cells {
-            let cell = pose.start + pose.turn.cell(offset, footprint.size);
-            if self.occupant(cell).is_some() {
-                return Err(PlacementError::Occupied);
-            }
-            cells.push(cell);
-        }
-
         let center = (pose.start.as_vec2() + size.as_vec2() * 0.5) * CELL_SIZE
             - Vec2::splat(GRID_WIDTH * 0.5);
         let cells: Arc<[UVec2]> = cells.into();
@@ -166,6 +157,29 @@ impl WorldGrid {
         }
 
         Ok(entity)
+    }
+
+    fn cells_for(
+        &self,
+        footprint: &Footprint,
+        pose: GridPose,
+    ) -> Result<Vec<UVec2>, PlacementError> {
+        let bounds = UVec2::splat(GRID_SIDE);
+        let size = pose.turn.size(footprint.size);
+        // The bounds hug the occupied cells, so this also checks every rotated cell.
+        if !pose.start.cmplt(bounds).all() || !size.cmple(bounds - pose.start).all() {
+            return Err(PlacementError::OutsideGrid);
+        }
+
+        let cells: Vec<_> = footprint
+            .cells
+            .iter()
+            .map(|&offset| pose.start + pose.turn.cell(offset, footprint.size))
+            .collect();
+        if cells.iter().any(|&cell| self.occupant(cell).is_some()) {
+            return Err(PlacementError::Occupied);
+        }
+        Ok(cells)
     }
 
     pub(in crate::gameplay) fn at_position(&self, position: Vec2) -> Option<Entity> {

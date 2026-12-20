@@ -139,6 +139,7 @@ tests/
 - Guarde arquivos-fonte editáveis do Blender em `assets/models/blender/` e modelos exportados para o jogo em `assets/models/final/`; use nomes descritivos em `snake_case` e caminhos do Bevy relativos a `assets/`.
 - Siga o versionamento semântico documentado em `docs/technical/versioning.md`; mantenha `Cargo.toml` como única fonte da versão do jogo.
 - Registre apenas as células que cada construção ocupa na grade XZ. A célula inicial é o canto do retângulo que envolve o footprint após a rotação de 0°, 90°, 180° ou 270°. O pivô do modelo fica no centro da base desse retângulo. Cada célula mede 1 m e cada chunk agrupa 16 × 16 células. A grade atual mede 32 × 32 células, divididas em 2 × 2 chunks. O chão e as superfícies fixas ficam fora do índice de construções.
+- Toda ação de construção disponível por teclado também deve ser acessível no controle Xbox. Na tela de jogo, D-pad esquerdo/direito seleciona a construção, RT coloca e B gira. Exiba esses atalhos junto aos atalhos de teclado na interface.
 - Teste regras determinísticas de fábrica e combate sem depender da renderização. Coloque testes de integração em `tests/` e testes menores junto do módulo correspondente.
 - Comece com um pacote Cargo. Só introduza um workspace ou crates separados quando houver uma fronteira concreta de compilação ou dependência.
 - Não adicione dependências, formatos de dados ou infraestrutura de build sem uma necessidade definida pelo jogo.
