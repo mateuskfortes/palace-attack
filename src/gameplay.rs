@@ -1,4 +1,4 @@
-mod player;
+pub(crate) mod player;
 pub(crate) mod world;
 
 use bevy::prelude::*;

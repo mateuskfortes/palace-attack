@@ -4,6 +4,7 @@ mod main_menu;
 mod menu_button;
 mod menu_layout;
 mod palette;
+mod pause_menu;
 mod settings;
 
 use bevy::input_focus::tab_navigation::TabNavigationPlugin;
@@ -15,6 +16,13 @@ pub(crate) enum Screen {
     MainMenu,
     Settings,
     InGame,
+}
+
+#[derive(States, Debug, Clone, Copy, Default, Eq, Hash, PartialEq)]
+pub(crate) enum InGameOverlay {
+    #[default]
+    Playing,
+    Settings,
 }
 
 #[derive(Component)]
@@ -31,6 +39,7 @@ pub(crate) struct ScreensPlugin;
 impl Plugin for ScreensPlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<Screen>()
+            .init_state::<InGameOverlay>()
             .add_systems(OnEnter(Screen::MainMenu), spawn_menu_camera)
             .add_systems(OnEnter(Screen::Settings), spawn_menu_camera)
             .add_plugins(TabNavigationPlugin)
@@ -39,6 +48,7 @@ impl Plugin for ScreensPlugin {
                 main_menu::MainMenuPlugin,
                 menu_button::MenuButtonPlugin,
                 settings::SettingsPlugin,
+                pause_menu::PauseMenuPlugin,
                 in_game::InGamePlugin,
             ));
     }

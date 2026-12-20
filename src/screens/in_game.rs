@@ -14,7 +14,7 @@ use crate::gameplay::world::{
 };
 
 use super::{
-    Screen,
+    InGameOverlay, Screen,
     menu_button::{MenuButton, menu_button},
 };
 
@@ -34,8 +34,18 @@ impl Plugin for InGamePlugin {
                     spawn_preview,
                 ),
             )
-            .add_systems(Update, build_hotkeys.run_if(in_state(Screen::InGame)))
-            .add_systems(PostUpdate, update_preview.run_if(in_state(Screen::InGame)));
+            .add_systems(
+                Update,
+                build_hotkeys
+                    .run_if(in_state(Screen::InGame))
+                    .run_if(in_state(InGameOverlay::Playing)),
+            )
+            .add_systems(
+                PostUpdate,
+                update_preview
+                    .run_if(in_state(Screen::InGame))
+                    .run_if(in_state(InGameOverlay::Playing)),
+            );
     }
 }
 

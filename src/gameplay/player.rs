@@ -4,22 +4,39 @@ mod movement;
 
 use bevy::prelude::*;
 
-use crate::screens::Screen;
+use crate::screens::{InGameOverlay, Screen};
 
 use self::input::LocalInput;
 use super::PLAYER_HEIGHT;
 
 pub(super) struct PlayerPlugin;
 
+#[derive(Resource)]
+pub(crate) struct LookSensitivity {
+    pub(crate) mouse: f32,
+    pub(crate) gamepad: f32,
+}
+
+impl Default for LookSensitivity {
+    fn default() -> Self {
+        Self {
+            mouse: 1.0,
+            gamepad: 1.0,
+        }
+    }
+}
+
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Screen::InGame), (spawn, input::capture_cursor))
+        app.init_resource::<LookSensitivity>()
+            .add_systems(OnEnter(Screen::InGame), (spawn, input::capture_cursor))
             .add_systems(OnExit(Screen::InGame), input::release_cursor)
             .add_systems(
                 Update,
                 (input::read_controls, camera::look, movement::walk)
                     .chain()
-                    .run_if(in_state(Screen::InGame)),
+                    .run_if(in_state(Screen::InGame))
+                    .run_if(in_state(InGameOverlay::Playing)),
             );
     }
 }

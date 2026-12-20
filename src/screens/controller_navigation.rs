@@ -7,7 +7,7 @@ use bevy::{
     ui_widgets::Activate,
 };
 
-use super::Screen;
+use super::{InGameOverlay, Screen};
 
 pub(super) struct ControllerNavigationPlugin;
 
@@ -17,26 +17,38 @@ impl Plugin for ControllerNavigationPlugin {
     }
 }
 
-fn is_menu(screen: Res<State<Screen>>) -> bool {
+fn is_menu(screen: Res<State<Screen>>, overlay: Res<State<InGameOverlay>>) -> bool {
     matches!(screen.get(), Screen::MainMenu | Screen::Settings)
+        || (*screen.get() == Screen::InGame && *overlay.get() == InGameOverlay::Settings)
 }
 
 fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
+    screen: Res<State<Screen>>,
+    overlay: Res<State<InGameOverlay>>,
     navigation: TabNavigation,
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,
 ) {
-    let up = keys.just_pressed(KeyCode::ArrowUp)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::DPadUp));
-    let down = keys.just_pressed(KeyCode::ArrowDown)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::DPadDown));
-    let action = match (up, down) {
+    let settings_open = *screen.get() == Screen::Settings
+        || (*screen.get() == Screen::InGame && *overlay.get() == InGameOverlay::Settings);
+    if settings_open {
+        return;
+    }
+    let previous = keys.just_pressed(KeyCode::ArrowUp)
+        || keys.just_pressed(KeyCode::ArrowLeft)
+        || gamepads.iter().any(|gamepad| {
+            gamepad.just_pressed(GamepadButton::DPadUp)
+                || gamepad.just_pressed(GamepadButton::DPadLeft)
+        });
+    let next = keys.just_pressed(KeyCode::ArrowDown)
+        || keys.just_pressed(KeyCode::ArrowRight)
+        || gamepads.iter().any(|gamepad| {
+            gamepad.just_pressed(GamepadButton::DPadDown)
+                || gamepad.just_pressed(GamepadButton::DPadRight)
+        });
+    let action = match (previous, next) {
         (true, false) => Some(NavAction::Previous),
         (false, true) => Some(NavAction::Next),
         _ => None,

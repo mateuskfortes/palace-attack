@@ -73,6 +73,8 @@ src/
 │   ├── menu_layout.rs
 │   ├── palette.rs
 │   ├── settings.rs
+│   ├── settings/
+│   │   └── controls.rs
 │   ├── in_game.rs
 │   └── pause_menu.rs
 ├── ui.rs
@@ -143,6 +145,7 @@ tests/
 - Se uma funcionalidade não se encaixar naturalmente nos módulos existentes, crie um novo módulo no nível apropriado em vez de forçá-la em outro; atualize esta estrutura quando isso acontecer.
 - Prefira a convenção Rust `feature.rs` com submódulos em `feature/`; não use `mod.rs`.
 - Agrupe sistemas relacionados à mesma mecânica. Separe componentes, recursos ou sistemas em arquivos próprios quando isso melhorar a navegação, sem criar arquivos genéricos por obrigação.
+- `screens/settings.rs` compõe as abas de configuração; implemente cada categoria em `screens/settings/<categoria>.rs` e mantenha seus valores de runtime fora da apresentação.
 - Organize a fábrica por mecânica, não por item individual. `factory/items.rs` define identidade, pilhas e definições compartilhadas; `factory/items/catalog.rs` consulta o catálogo de itens. Inventários ficam em `inventory.rs`; armazenamento e baús em `storage/`; transporte, esteiras, conectores e transferências em `logistics/`. Receitas e máquinas ficam nos módulos próprios de produção.
 - Construções da fábrica usam as regras compartilhadas de colocação e validação em `building/`. Módulos de armazenamento e logística definem o comportamento específico do baú, da esteira e do conector, sem duplicar o índice da grade.
 - Mantenha módulos privados por padrão e exponha apenas o necessário entre funcionalidades.

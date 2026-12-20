@@ -4,6 +4,8 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
+use super::LookSensitivity;
+
 const MOUSE_SENSITIVITY: f32 = 0.0025;
 const STICK_LOOK_SPEED: f32 = 2.4;
 const STICK_DEADZONE: f32 = 0.18;
@@ -50,6 +52,7 @@ pub(super) fn read_controls(
     gamepads: Query<&Gamepad>,
     window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut players: Query<&mut LocalInput>,
+    sensitivity: Res<LookSensitivity>,
 ) {
     let (window, mut cursor) = window.into_inner();
     let was_captured = cursor.grab_mode != CursorGrabMode::None;
@@ -93,10 +96,10 @@ pub(super) fn read_controls(
         *input = LocalInput {
             movement: (keyboard_move + gamepad_move).clamp_length_max(1.0),
             look: if accepts_keyboard {
-                mouse_motion.delta * MOUSE_SENSITIVITY
+                mouse_motion.delta * MOUSE_SENSITIVITY * sensitivity.mouse
             } else {
                 Vec2::ZERO
-            } + gamepad_look * STICK_LOOK_SPEED * time.delta_secs(),
+            } + gamepad_look * STICK_LOOK_SPEED * sensitivity.gamepad * time.delta_secs(),
             jump: accepts_keyboard && keyboard.just_pressed(KeyCode::Space)
                 || gamepad.is_some_and(|gamepad| gamepad.just_pressed(GamepadButton::South)),
         };
