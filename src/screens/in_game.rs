@@ -1,10 +1,7 @@
 use bevy::prelude::*;
 use bevy::{
-    animation::AnimationPlayer,
-    animation::graph::{AnimationGraph, AnimationGraphHandle, AnimationNodeIndex},
     input_focus::tab_navigation::TabIndex,
     ui_widgets::{Activate, observe},
-    world_serialization::WorldInstanceReady,
 };
 use std::f32::consts::FRAC_PI_2;
 
@@ -21,17 +18,18 @@ use super::{
     menu_button::{MenuButton, menu_button},
 };
 
+mod conveyor_animation;
+
 pub(super) struct InGamePlugin;
 
 impl Plugin for InGamePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BuildSelection>()
             .init_resource::<BuildArea>()
-            .add_observer(start_conveyor_animation)
+            .add_plugins(conveyor_animation::plugin)
             .add_systems(
                 OnEnter(Screen::InGame),
                 (
-                    prepare_conveyor_animation,
                     spawn_test_area,
                     spawn_build_controls,
                     spawn_preview,
@@ -49,51 +47,6 @@ impl Plugin for InGamePlugin {
                     .run_if(in_state(Screen::InGame))
                     .run_if(in_state(InGameOverlay::Playing)),
             );
-    }
-}
-
-#[derive(Resource)]
-struct ConveyorAnimation {
-    graph: Handle<AnimationGraph>,
-    node: AnimationNodeIndex,
-}
-
-fn prepare_conveyor_animation(
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-    mut graphs: ResMut<Assets<AnimationGraph>>,
-) {
-    let clip = asset_server
-        .load(GltfAssetLabel::Animation(0).from_asset("models/final/cozy_conveyor_belt.glb"));
-    let (graph, node) = AnimationGraph::from_clip(clip);
-    commands.insert_resource(ConveyorAnimation {
-        graph: graphs.add(graph),
-        node,
-    });
-}
-
-fn start_conveyor_animation(
-    ready: On<WorldInstanceReady>,
-    names: Query<&Name>,
-    children: Query<&Children>,
-    mut players: Query<(Entity, &mut AnimationPlayer)>,
-    animation: Res<ConveyorAnimation>,
-    mut commands: Commands,
-) {
-    let Ok(name) = names.get(ready.entity) else {
-        return;
-    };
-    if name.as_str() != "Esteira" {
-        return;
-    }
-
-    for child in children.iter_descendants(ready.entity) {
-        if let Ok((entity, mut player)) = players.get_mut(child) {
-            player.play(animation.node).repeat();
-            commands
-                .entity(entity)
-                .insert(AnimationGraphHandle(animation.graph.clone()));
-        }
     }
 }
 
