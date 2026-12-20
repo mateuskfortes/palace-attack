@@ -6,7 +6,9 @@ use bevy::prelude::*;
 pub(crate) use construction::PlaceBuilding;
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_observer(construction::place_building);
+    app.add_systems(Startup, construction::load_building_models)
+        .add_systems(Update, construction::attach_loaded_models)
+        .add_observer(construction::place_building);
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -15,20 +17,22 @@ pub(crate) enum BuildKind {
     Conveyor,
     Chest,
     Collector,
+    WoodCube,
 }
 
 impl BuildKind {
     pub(crate) fn supports_construction(self) -> bool {
         match self {
-            Self::Conveyor | Self::Chest | Self::Collector => false,
+            Self::Conveyor | Self::Chest | Self::Collector | Self::WoodCube => false,
         }
     }
 
     pub(crate) fn previous(self) -> Self {
         match self {
-            Self::Conveyor => Self::Collector,
+            Self::Conveyor => Self::WoodCube,
             Self::Chest => Self::Conveyor,
             Self::Collector => Self::Chest,
+            Self::WoodCube => Self::Collector,
         }
     }
 
@@ -36,7 +40,21 @@ impl BuildKind {
         match self {
             Self::Conveyor => Self::Chest,
             Self::Chest => Self::Collector,
-            Self::Collector => Self::Conveyor,
+            Self::Collector => Self::WoodCube,
+            Self::WoodCube => Self::Conveyor,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_selection_cycles_through_the_wood_cube_in_both_directions() {
+        assert!(BuildKind::Collector.next() == BuildKind::WoodCube);
+        assert!(BuildKind::WoodCube.next() == BuildKind::Conveyor);
+        assert!(BuildKind::Conveyor.previous() == BuildKind::WoodCube);
+        assert!(BuildKind::WoodCube.previous() == BuildKind::Collector);
     }
 }

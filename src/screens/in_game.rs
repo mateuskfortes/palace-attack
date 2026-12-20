@@ -55,6 +55,7 @@ struct BuildSelection {
 struct PreviewAssets {
     conveyor: Handle<Mesh>,
     chest: Handle<Mesh>,
+    wood_cube: Handle<Mesh>,
     valid: Handle<StandardMaterial>,
     invalid: Handle<StandardMaterial>,
 }
@@ -106,8 +107,13 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
                     BuildActionKind::Select(BuildKind::Collector),
                     2,
                 ),
-                ("Colocar · E / RT", BuildActionKind::Place, 3),
-                ("Girar · R / B", BuildActionKind::Rotate, 4),
+                (
+                    "Cubo de madeira · 4",
+                    BuildActionKind::Select(BuildKind::WoodCube),
+                    3,
+                ),
+                ("Colocar · E / RT", BuildActionKind::Place, 4),
+                ("Girar · R / B", BuildActionKind::Rotate, 5),
             ] {
                 root.spawn((
                     menu_button(label, font.clone(), MenuButton::Secondary),
@@ -196,9 +202,11 @@ fn spawn_preview(
     });
     let conveyor = meshes.add(Cuboid::new(0.94, 0.94, 0.94));
     let chest = meshes.add(Cuboid::new(1.94, 1.94, 1.94));
+    let wood_cube = meshes.add(Cuboid::new(0.94, 0.94, 0.94));
     commands.insert_resource(PreviewAssets {
         conveyor: conveyor.clone(),
         chest,
+        wood_cube,
         valid: valid.clone(),
         invalid,
     });
@@ -248,6 +256,7 @@ fn update_preview(
     mesh.0 = match selection.kind {
         BuildKind::Conveyor | BuildKind::Collector => assets.conveyor.clone(),
         BuildKind::Chest => assets.chest.clone(),
+        BuildKind::WoodCube => assets.wood_cube.clone(),
     };
     material.0 = if grid.can_place(footprint, pose) {
         assets.valid.clone()
@@ -283,6 +292,10 @@ fn build_hotkeys(
         (
             keys.just_pressed(KeyCode::Digit3),
             BuildActionKind::Select(BuildKind::Collector),
+        ),
+        (
+            keys.just_pressed(KeyCode::Digit4),
+            BuildActionKind::Select(BuildKind::WoodCube),
         ),
         (
             keys.just_pressed(KeyCode::KeyE)

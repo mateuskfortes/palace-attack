@@ -36,6 +36,7 @@ pub(crate) fn selected_placement(
 ) -> Option<(&'static Footprint, GridPose)> {
     let footprint = match kind {
         BuildKind::Conveyor | BuildKind::Collector => &*SINGLE_CELL,
+        BuildKind::WoodCube => &*SINGLE_CELL,
         BuildKind::Chest => &*CHEST,
     };
     let turn = match quarter_turns {
@@ -58,7 +59,12 @@ mod tests {
         let hit = target_from_aim(&grid, origin, Vec3::NEG_Z).unwrap();
         assert_eq!(hit.cell, UVec3::new(16, 0, 14));
 
-        for kind in [BuildKind::Conveyor, BuildKind::Collector, BuildKind::Chest] {
+        for kind in [
+            BuildKind::Conveyor,
+            BuildKind::Collector,
+            BuildKind::Chest,
+            BuildKind::WoodCube,
+        ] {
             let (footprint, pose) = selected_placement(kind, 0, hit).unwrap();
             assert!(grid.can_place(footprint, pose));
         }
