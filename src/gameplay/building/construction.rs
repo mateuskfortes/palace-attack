@@ -11,7 +11,7 @@ use crate::gameplay::{
         storage::chest,
     },
     world::{
-        grid::{GridRayHit, WorldGrid},
+        grid::{CELL_SIZE, GridRayHit, WorldGrid},
         spawning::BuildArea,
     },
 };
@@ -134,7 +134,10 @@ pub(super) fn place_building(
             building.insert(PendingBuildingModel(models.collector.clone()));
         }
         BuildKind::WoodCube => {
+            let mut transform = pose.transform(footprint);
+            transform.translation.y += CELL_SIZE * 0.5;
             building.insert((
+                transform,
                 Mesh3d(models.wood_cube_mesh.clone()),
                 MeshMaterial3d(models.wood_cube_material.clone()),
             ));
