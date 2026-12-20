@@ -1,7 +1,7 @@
 # Jogador e câmera da sessão local
 
 - Data: 2026-12-20
-- Commit: `pendente`
+- Commit: `e0a3f67`
 - Domínios: jogador, câmera, construção, inventário
 
 ## Mudança

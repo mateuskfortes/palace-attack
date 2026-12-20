@@ -1,7 +1,7 @@
 # Botão voltar e testes de entrada nos menus
 
 - Data: 2026-12-20
-- Commit: `pendente`
+- Commit: `e0a3f67`
 - Domínios: menus, controle Xbox, inventário
 
 ## Mudança

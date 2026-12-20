@@ -1,7 +1,7 @@
 # Transformação compartilhada pela prévia e pela construção
 
 - Data: 2026-12-20
-- Commit: `pendente`
+- Commit: `e0a3f67`
 - Domínios: grade, construção, prévia
 
 ## Mudança

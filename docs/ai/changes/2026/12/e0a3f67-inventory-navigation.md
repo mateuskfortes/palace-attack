@@ -1,7 +1,7 @@
 # Navegação do inventário por linha e coluna
 
 - Data: 2026-12-20
-- Commit: `pendente`
+- Commit: `e0a3f67`
 - Domínios: inventário, controles, interface, grade
 
 ## Mudança
