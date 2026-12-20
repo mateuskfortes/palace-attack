@@ -1,7 +1,7 @@
 # Inventário inicial de madeira
 
 - Data: 2026-12-20
-- Commit: `pendente`
+- Commit: `c9a08f3`
 - Domínios: inventário, itens, UI, controle
 
 ## Mudança

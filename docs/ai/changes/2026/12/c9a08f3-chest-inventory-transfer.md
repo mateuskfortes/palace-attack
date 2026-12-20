@@ -1,7 +1,7 @@
 # Inventário e troca com o baú
 
 - Data: 2026-12-20
-- Commit: `pendente`
+- Commit: `c9a08f3`
 - Domínios: armazenamento, inventário, interação, controle
 
 ## Mudança

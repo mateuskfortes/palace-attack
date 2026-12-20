@@ -67,8 +67,8 @@ docs/
 │       └── 2026/
 │           └── 12/
 │               ├── ce05771-grid-build-models.md
-│               ├── 2026-12-20-wood-nine-slot-inventory.md
-│               └── 2026-12-20-chest-inventory-transfer.md
+│               ├── c9a08f3-wood-nine-slot-inventory.md
+│               └── c9a08f3-chest-inventory-transfer.md
 ├── design/
 │   ├── paleta-menu.md
 │   └── paleta-menu.png
