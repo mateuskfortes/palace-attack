@@ -60,6 +60,10 @@ impl Footprint {
         })
     }
 
+    pub(crate) fn size(&self) -> UVec2 {
+        self.size
+    }
+
     pub(crate) fn world_size(&self) -> Vec2 {
         self.size.as_vec2() * CELL_SIZE
     }
@@ -74,7 +78,7 @@ pub(crate) enum GridTurn {
 }
 
 impl GridTurn {
-    fn size(self, size: UVec2) -> UVec2 {
+    pub(crate) fn size(self, size: UVec2) -> UVec2 {
         match self {
             Self::Zero | Self::Clockwise180 => size,
             Self::Clockwise90 | Self::Clockwise270 => UVec2::new(size.y, size.x),

@@ -1,6 +1,7 @@
 mod chunks;
 pub(crate) mod grid;
 mod grid_debug;
+pub(super) mod spawning;
 
 use bevy::prelude::*;
 
@@ -39,7 +40,11 @@ impl Plugin for WorldPlugin {
         app.init_resource::<grid_debug::GridDebug>()
             .add_systems(
                 OnEnter(crate::screens::Screen::InGame),
-                grid_debug::configure,
+                (grid_debug::configure, spawning::spawn_test_area),
+            )
+            .add_systems(
+                OnExit(crate::screens::Screen::InGame),
+                |mut commands: Commands| commands.remove_resource::<spawning::BuildArea>(),
             )
             .add_systems(
                 Update,

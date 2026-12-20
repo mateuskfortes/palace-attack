@@ -6,6 +6,8 @@ use bevy::{
     world_serialization::WorldInstanceReady,
 };
 
+use crate::gameplay::factory::logistics::belts::{ConveyorBelt, MODEL_PATH};
+
 use super::Screen;
 
 pub(super) fn plugin(app: &mut App) {
@@ -28,8 +30,7 @@ fn prepare_conveyor_animation(
     asset_server: Res<AssetServer>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
 ) {
-    let clip = asset_server
-        .load(GltfAssetLabel::Animation(0).from_asset("models/final/cozy_conveyor_belt.glb"));
+    let clip = asset_server.load(GltfAssetLabel::Animation(0).from_asset(MODEL_PATH));
     let (graph, node) = AnimationGraph::from_clip(clip);
     commands.insert_resource(ConveyorAnimation {
         graph: graphs.add(graph),
@@ -39,17 +40,14 @@ fn prepare_conveyor_animation(
 
 fn start_conveyor_animation(
     ready: On<WorldInstanceReady>,
-    names: Query<&Name>,
+    belts: Query<(), With<ConveyorBelt>>,
     children: Query<&Children>,
     mut players: Query<(Entity, &mut AnimationPlayer)>,
     animation: Res<ConveyorAnimation>,
     morph_meshes: Query<(), (With<Mesh3d>, With<MeshMorphWeights>)>,
     mut commands: Commands,
 ) {
-    let Ok(name) = names.get(ready.entity) else {
-        return;
-    };
-    if name.as_str() != "Esteira" {
+    if !belts.contains(ready.entity) {
         return;
     }
 

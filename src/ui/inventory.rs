@@ -13,6 +13,7 @@ use crate::{
         factory::{
             inventory::Inventory,
             items::catalog,
+            logistics::transfer::TransferStack,
             storage::chest::{OpenChest, StorageChest},
         },
         player::LocalPlayer,
@@ -392,14 +393,17 @@ fn slot_bundle(
 
 fn sync_inventory(
     mut commands: Commands,
-    inventories: Query<&Inventory>,
-    mut labels: Query<(&InventorySlotText, &mut Text)>,
-    accessible_labels: Query<(Entity, &InventorySlot, &AccessibleLabel)>,
+    inventories: Query<Ref<Inventory>>,
+    mut labels: Query<(Ref<InventorySlotText>, &mut Text)>,
+    accessible_labels: Query<(Entity, Ref<InventorySlot>, &AccessibleLabel)>,
 ) {
     for (slot, mut text) in &mut labels {
         let Ok(inventory) = inventories.get(slot.inventory) else {
             continue;
         };
+        if !slot.is_added() && !inventory.is_changed() {
+            continue;
+        }
         let content = match inventory.slot(slot.index) {
             Some(stack) => {
                 let definition = catalog::definition(stack.item());
@@ -421,6 +425,9 @@ fn sync_inventory(
         let Ok(inventory) = inventories.get(slot.inventory) else {
             continue;
         };
+        if !slot.is_added() && !inventory.is_changed() {
+            continue;
+        }
         let content = match inventory.slot(slot.index) {
             Some(stack) => {
                 let definition = catalog::definition(stack.item());
@@ -441,22 +448,18 @@ fn sync_inventory(
     }
 }
 
-fn transfer_slot(
-    event: On<Activate>,
-    slots: Query<&InventorySlot>,
-    mut inventories: Query<&mut Inventory>,
-) {
+fn transfer_slot(event: On<Activate>, slots: Query<&InventorySlot>, mut commands: Commands) {
     let Ok(slot) = slots.get(event.entity) else {
         return;
     };
     let Some(destination) = slot.transfer_to else {
         return;
     };
-    let Ok([mut source, mut destination]) = inventories.get_many_mut([slot.inventory, destination])
-    else {
-        return;
-    };
-    source.transfer_slot_to(slot.index, &mut destination);
+    commands.trigger(TransferStack {
+        source: slot.inventory,
+        destination,
+        slot: slot.index,
+    });
 }
 
 fn update_slot_style(
@@ -474,5 +477,63 @@ fn update_slot_style(
         outline
             .map_unchanged(|outline| &mut outline.width)
             .set_if_neq(px(if focused { 3 } else { 0 }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameplay::factory::items::ItemId;
+
+    #[test]
+    fn new_slots_show_existing_items_and_refresh_after_transfer() {
+        let mut app = App::new();
+        app.add_systems(Update, sync_inventory);
+        let mut inventory = Inventory::default();
+        inventory.add(ItemId::Wood, 10);
+        let source = app.world_mut().spawn(inventory).id();
+        let destination = app.world_mut().spawn(Inventory::default()).id();
+        app.update();
+
+        let text = app
+            .world_mut()
+            .spawn((
+                InventorySlotText {
+                    inventory: source,
+                    index: 0,
+                },
+                Text::new(""),
+            ))
+            .id();
+        let label = app
+            .world_mut()
+            .spawn((
+                InventorySlot {
+                    inventory: source,
+                    transfer_to: Some(destination),
+                    index: 0,
+                },
+                AccessibleLabel::new(""),
+            ))
+            .id();
+        app.update();
+        assert_eq!(app.world().get::<Text>(text).unwrap().0, "1\nMadeira\n× 10");
+        assert_eq!(
+            app.world().get::<AccessibleLabel>(label).unwrap().0,
+            "Slot 1: Madeira × 10"
+        );
+
+        let mut inventories = app.world_mut().query::<&mut Inventory>();
+        let [mut source, mut destination] = inventories
+            .get_many_mut(app.world_mut(), [source, destination])
+            .unwrap();
+        source.transfer_slot_to(0, &mut destination);
+
+        app.update();
+        assert_eq!(app.world().get::<Text>(text).unwrap().0, "1\nVazio");
+        assert_eq!(
+            app.world().get::<AccessibleLabel>(label).unwrap().0,
+            "Slot 1: vazio"
+        );
     }
 }
