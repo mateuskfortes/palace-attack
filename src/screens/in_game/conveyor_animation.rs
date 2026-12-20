@@ -8,11 +8,9 @@ use bevy::{
 
 use crate::gameplay::factory::logistics::belts::{ConveyorBelt, MODEL_PATH};
 
-use super::Screen;
-
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(start_conveyor_animation)
-        .add_systems(OnEnter(Screen::InGame), prepare_conveyor_animation)
+        .add_systems(Startup, prepare_conveyor_animation)
         .add_systems(
             PostUpdate,
             refresh_visible_morph_meshes.after(VisibilitySystems::MarkNewlyHiddenEntitiesInvisible),
