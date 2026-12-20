@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::gameplay::world::{
     WalkableSurface,
-    grid::{Footprint, GRID_WIDTH, WorldGrid},
+    grid::{Footprint, GRID_WIDTH, GridPose, GridTurn, WorldGrid},
 };
 
 use super::Screen;
@@ -32,14 +32,8 @@ fn spawn_test_area(
     let marker_material = materials.add(Color::srgb_u8(0x28, 0x69, 0x83));
     let edge = GRID_WIDTH * 0.5;
     let rise: f32 = 1.2;
-    let ramp_footprint = Footprint {
-        start: UVec2::new(13, 8),
-        size: UVec2::new(6, 6),
-    };
-    let platform_footprint = Footprint {
-        start: UVec2::new(13, 4),
-        size: UVec2::new(6, 4),
-    };
+    let ramp_footprint = Footprint::rectangle(UVec2::new(6, 6)).unwrap();
+    let platform_footprint = Footprint::rectangle(UVec2::new(6, 4)).unwrap();
     let ramp_base = ramp_footprint.world_size();
     let ramp_size = Vec2::new(ramp_base.x, ramp_base.y.hypot(rise));
     let platform_size = platform_footprint.world_size();
@@ -108,9 +102,13 @@ fn spawn_test_area(
 
     grid.place(
         &mut commands,
-        ramp_footprint,
-        rise * 0.5,
-        Quat::from_rotation_x(rise.atan2(ramp_base.y)),
+        &ramp_footprint,
+        GridPose {
+            start: UVec2::new(13, 8),
+            turn: GridTurn::Zero,
+            height: rise * 0.5,
+            local_rotation: Quat::from_rotation_x(rise.atan2(ramp_base.y)),
+        },
         (
             ChildOf(area),
             Name::new("Rampa"),
@@ -122,9 +120,13 @@ fn spawn_test_area(
     .expect("a rampa de teste cabe na grade");
     grid.place(
         &mut commands,
-        platform_footprint,
-        rise,
-        Quat::IDENTITY,
+        &platform_footprint,
+        GridPose {
+            start: UVec2::new(13, 4),
+            turn: GridTurn::Zero,
+            height: rise,
+            local_rotation: Quat::IDENTITY,
+        },
         (
             ChildOf(area),
             Name::new("Plataforma"),

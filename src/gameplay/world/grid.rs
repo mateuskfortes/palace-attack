@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, f32::consts::FRAC_PI_2, sync::Arc};
 
 use bevy::{
     ecs::{lifecycle::HookContext, world::DeferredWorld},
@@ -10,38 +10,115 @@ pub(crate) const CELL_SIZE: f32 = 1.0;
 const GRID_SIDE: u32 = 2 * CHUNK_SIDE;
 pub(crate) const GRID_WIDTH: f32 = GRID_SIDE as f32 * CELL_SIZE;
 
-#[derive(Clone, Copy)]
+#[derive(Debug)]
 pub(crate) struct Footprint {
-    pub(crate) start: UVec2,
-    pub(crate) size: UVec2,
+    size: UVec2,
+    cells: Box<[UVec2]>,
 }
 
 impl Footprint {
-    pub(crate) fn world_size(self) -> Vec2 {
-        self.size.as_vec2() * CELL_SIZE
+    pub(crate) fn rectangle(size: UVec2) -> Result<Self, PlacementError> {
+        if !size.cmpgt(UVec2::ZERO).all() || !size.cmple(UVec2::splat(GRID_SIDE)).all() {
+            return Err(PlacementError::InvalidFootprint);
+        }
+        let cells = (0..size.y)
+            .flat_map(|z| (0..size.x).map(move |x| UVec2::new(x, z)))
+            .collect();
+        Ok(Self { size, cells })
     }
 
-    fn center(self) -> Vec2 {
-        (self.start.as_vec2() + self.size.as_vec2() * 0.5) * CELL_SIZE
-            - Vec2::splat(GRID_WIDTH * 0.5)
-    }
-
-    fn cells(self) -> impl Iterator<Item = UVec2> {
-        (self.start.y..self.start.y + self.size.y).flat_map(move |z| {
-            (self.start.x..self.start.x + self.size.x).map(move |x| UVec2::new(x, z))
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "custom shapes are used by future construction types"
+        )
+    )]
+    pub(crate) fn from_cells(mut cells: Vec<UVec2>) -> Result<Self, PlacementError> {
+        let Some(&first) = cells.first() else {
+            return Err(PlacementError::InvalidFootprint);
+        };
+        let (mut min, mut max) = (first, first);
+        for &cell in &cells {
+            min = min.min(cell);
+            max = max.max(cell);
+        }
+        let span = max - min;
+        if !span.cmplt(UVec2::splat(GRID_SIDE)).all() {
+            return Err(PlacementError::InvalidFootprint);
+        }
+        cells.sort_unstable_by_key(|cell| (cell.y, cell.x));
+        if cells.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(PlacementError::InvalidFootprint);
+        }
+        for cell in &mut cells {
+            *cell -= min;
+        }
+        Ok(Self {
+            size: span + UVec2::ONE,
+            cells: cells.into_boxed_slice(),
         })
     }
+
+    pub(crate) fn world_size(&self) -> Vec2 {
+        self.size.as_vec2() * CELL_SIZE
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the test scene only places unturned pieces")
+)]
+pub(crate) enum GridTurn {
+    Zero = 0,
+    Clockwise90 = 1,
+    Clockwise180 = 2,
+    Clockwise270 = 3,
+}
+
+impl GridTurn {
+    fn size(self, size: UVec2) -> UVec2 {
+        match self {
+            Self::Zero | Self::Clockwise180 => size,
+            Self::Clockwise90 | Self::Clockwise270 => UVec2::new(size.y, size.x),
+        }
+    }
+
+    fn cell(self, cell: UVec2, size: UVec2) -> UVec2 {
+        let UVec2 { x, y: z } = cell;
+        match self {
+            Self::Zero => cell,
+            Self::Clockwise90 => UVec2::new(size.y - 1 - z, x),
+            Self::Clockwise180 => UVec2::new(size.x - 1 - x, size.y - 1 - z),
+            Self::Clockwise270 => UVec2::new(z, size.x - 1 - x),
+        }
+    }
+
+    fn rotation(self) -> Quat {
+        // A clockwise turn in the grid sends world +X toward +Z, so yaw is negative.
+        Quat::from_rotation_y(-f32::from(self as u8) * FRAC_PI_2)
+    }
+}
+
+pub(crate) struct GridPose {
+    /// Minimum X and Z of the footprint after the turn.
+    pub(crate) start: UVec2,
+    pub(crate) turn: GridTurn,
+    pub(crate) height: f32,
+    pub(crate) local_rotation: Quat,
 }
 
 #[derive(Debug)]
 pub(crate) enum PlacementError {
+    InvalidFootprint,
     OutsideGrid,
     Occupied,
 }
 
 #[derive(Component)]
 #[component(immutable, on_remove = free_cells)]
-pub(in crate::gameplay) struct GridPlacement(Footprint);
+pub(in crate::gameplay) struct GridPlacement(Arc<[UVec2]>);
 
 #[derive(Resource, Default)]
 pub(crate) struct WorldGrid {
@@ -52,33 +129,39 @@ impl WorldGrid {
     pub(crate) fn place(
         &mut self,
         commands: &mut Commands,
-        footprint: Footprint,
-        height: f32,
-        rotation: Quat,
+        footprint: &Footprint,
+        pose: GridPose,
         bundle: impl Bundle,
     ) -> Result<Entity, PlacementError> {
         let bounds = UVec2::splat(GRID_SIDE);
-        if !footprint.start.cmplt(bounds).all()
-            || !footprint.size.cmpgt(UVec2::ZERO).all()
-            || !footprint.size.cmple(bounds - footprint.start).all()
-        {
+        let size = pose.turn.size(footprint.size);
+        // The bounds hug the occupied cells, so this also checks every rotated cell.
+        if !pose.start.cmplt(bounds).all() || !size.cmple(bounds - pose.start).all() {
             return Err(PlacementError::OutsideGrid);
         }
 
-        if footprint.cells().any(|cell| self.occupant(cell).is_some()) {
-            return Err(PlacementError::Occupied);
+        let mut cells = Vec::with_capacity(footprint.cells.len());
+        for &offset in &footprint.cells {
+            let cell = pose.start + pose.turn.cell(offset, footprint.size);
+            if self.occupant(cell).is_some() {
+                return Err(PlacementError::Occupied);
+            }
+            cells.push(cell);
         }
 
-        let center = footprint.center();
+        let center = (pose.start.as_vec2() + size.as_vec2() * 0.5) * CELL_SIZE
+            - Vec2::splat(GRID_WIDTH * 0.5);
+        let cells: Arc<[UVec2]> = cells.into();
         let entity = commands
             .spawn((
-                GridPlacement(footprint),
-                Transform::from_xyz(center.x, height, center.y).with_rotation(rotation),
+                GridPlacement(Arc::clone(&cells)),
+                Transform::from_xyz(center.x, pose.height, center.y)
+                    .with_rotation(pose.turn.rotation() * pose.local_rotation),
                 bundle,
             ))
             .id();
 
-        for cell in footprint.cells() {
+        for &cell in cells.iter() {
             let (chunk, slot) = address(cell);
             self.chunks
                 .entry(chunk)
@@ -105,9 +188,10 @@ impl WorldGrid {
 }
 
 fn free_cells(mut world: DeferredWorld, context: HookContext) {
-    let footprint = world.get::<GridPlacement>(context.entity).unwrap().0;
+    // Keep the cells available while mutably borrowing the grid resource.
+    let cells = Arc::clone(&world.get::<GridPlacement>(context.entity).unwrap().0);
     let mut grid = world.resource_mut::<WorldGrid>();
-    for cell in footprint.cells() {
+    for &cell in cells.iter() {
         let (chunk, slot) = address(cell);
         if let Some(cells) = grid.chunks.get_mut(&chunk)
             && cells[slot] == Some(context.entity)
