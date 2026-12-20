@@ -50,7 +50,9 @@ pub(super) fn spawn_test_area(
         .with_children(|area| {
             area.spawn((
                 DirectionalLight {
-                    illuminance: 15_000.0,
+                    color: Color::srgb(1.0, 0.93, 0.82),
+                    illuminance: 11_000.0,
+                    shadow_maps_enabled: true,
                     ..default()
                 },
                 Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, -0.6, -0.9, 0.0)),
