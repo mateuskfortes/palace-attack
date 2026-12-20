@@ -23,7 +23,8 @@ pub(crate) enum BuildKind {
 impl BuildKind {
     pub(crate) fn supports_construction(self) -> bool {
         match self {
-            Self::Conveyor | Self::Chest | Self::Collector | Self::WoodCube => false,
+            Self::WoodCube => true,
+            Self::Conveyor | Self::Chest | Self::Collector => false,
         }
     }
 

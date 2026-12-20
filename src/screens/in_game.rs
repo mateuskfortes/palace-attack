@@ -202,7 +202,7 @@ fn spawn_preview(
     });
     let conveyor = meshes.add(Cuboid::new(0.94, 0.94, 0.94));
     let chest = meshes.add(Cuboid::new(1.94, 1.94, 1.94));
-    let wood_cube = meshes.add(Cuboid::new(0.94, 0.94, 0.94));
+    let wood_cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     commands.insert_resource(PreviewAssets {
         conveyor: conveyor.clone(),
         chest,

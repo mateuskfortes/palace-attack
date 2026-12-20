@@ -40,7 +40,7 @@ pub(super) fn load_building_models(
         collector: load_scene(
             "models/final/factory/logistics/collectors/wooden_belt_collector/wooden_belt_collector.glb",
         ),
-        wood_cube_mesh: meshes.add(Cuboid::new(0.98, 0.98, 0.98)),
+        wood_cube_mesh: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         wood_cube_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.50, 0.25, 0.10),
             perceptual_roughness: 0.9,
