@@ -5,7 +5,7 @@ pub(crate) mod storage;
 
 use bevy::prelude::*;
 
-pub(super) fn plugin(app: &mut App) {
+pub(crate) fn plugin(app: &mut App) {
     app.add_plugins(storage::chest::ChestPlugin)
         .add_observer(logistics::transfer::transfer_stack);
 }

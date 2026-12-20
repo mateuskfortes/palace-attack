@@ -2,7 +2,7 @@ mod camera;
 mod input;
 mod movement;
 
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::IsDefaultUiCamera};
 
 use crate::screens::{InGameOverlay, Screen};
 
@@ -16,8 +16,20 @@ const STARTING_WOOD: u32 = 10;
 
 pub(super) struct PlayerPlugin;
 
-#[derive(Component)]
-pub(crate) struct LocalPlayer;
+#[derive(Resource)]
+pub(crate) struct LocalSession {
+    pub(crate) player: Entity,
+    pub(crate) camera: Entity,
+}
+
+pub(crate) fn ground_aim(body: &Transform, camera: &Transform) -> (Vec2, Vec2) {
+    let origin = body.transform_point(camera.translation).xz();
+    // Construction and chest reach are measured on the XZ grid.
+    let facing = (body.rotation * camera.rotation * Vec3::NEG_Z)
+        .xz()
+        .normalize_or_zero();
+    (origin, facing)
+}
 
 #[derive(Resource)]
 pub(crate) struct LookSensitivity {
@@ -38,7 +50,12 @@ impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LookSensitivity>()
             .add_systems(OnEnter(Screen::InGame), (spawn, input::capture_cursor))
-            .add_systems(OnExit(Screen::InGame), input::release_cursor)
+            .add_systems(
+                OnExit(Screen::InGame),
+                (input::release_cursor, |mut commands: Commands| {
+                    commands.remove_resource::<LocalSession>();
+                }),
+            )
             .add_systems(
                 Update,
                 (input::read_controls, camera::look, movement::walk)
@@ -52,10 +69,9 @@ impl Plugin for PlayerPlugin {
 fn spawn(mut commands: Commands) {
     let mut inventory = Inventory::default();
     debug_assert_eq!(inventory.add(ItemId::Wood, STARTING_WOOD), 0);
-    commands
+    let player = commands
         .spawn((
             Name::new("Jogador local"),
-            LocalPlayer,
             inventory,
             LocalInput::default(),
             movement::VerticalMotion::default(),
@@ -63,10 +79,16 @@ fn spawn(mut commands: Commands) {
             Visibility::default(),
             DespawnOnExit(Screen::InGame),
         ))
-        .with_child((
+        .id();
+    let camera = commands
+        .spawn((
             Name::new("Câmera em primeira pessoa"),
             Camera3d::default(),
-            camera::ViewAngles::default(),
+            IsDefaultUiCamera,
+            camera::FirstPersonCamera::default(),
             Transform::from_xyz(0.0, PLAYER_HEIGHT, 0.0),
-        ));
+            ChildOf(player),
+        ))
+        .id();
+    commands.insert_resource(LocalSession { player, camera });
 }

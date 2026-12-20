@@ -189,3 +189,23 @@ fn turning_past_the_grid_edge_does_not_reserve_any_cell() {
     ));
     assert_eq!(occupant(&world, start), None);
 }
+
+#[test]
+fn rotated_rectangle_is_centered_on_the_cells_it_occupies() {
+    let start = UVec2::new(10, 8);
+    let footprint = Footprint::rectangle(UVec2::new(2, 1)).unwrap();
+    let pose = GridPose {
+        start,
+        turn: GridTurn::Clockwise90,
+        height: 0.0,
+        local_rotation: Quat::IDENTITY,
+    };
+
+    let transform = pose.transform(&footprint);
+    let expected_center = (cell_center(start) + cell_center(start + UVec2::Y)) * 0.5;
+    assert_eq!(transform.translation.xz(), expected_center);
+
+    let mut world = world();
+    let entity = place(&mut world, footprint, start, pose.turn).unwrap();
+    assert_eq!(world.get::<Transform>(entity), Some(&transform));
+}

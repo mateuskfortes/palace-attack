@@ -11,9 +11,19 @@ use super::{InGameOverlay, Screen};
 
 pub(super) struct ControllerNavigationPlugin;
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct MenuActivation;
+
 impl Plugin for ControllerNavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, (navigate, activate).chain().run_if(is_menu));
+        app.add_systems(
+            PreUpdate,
+            (
+                navigate.run_if(in_state(Screen::MainMenu)),
+                activate.in_set(MenuActivation).run_if(is_menu),
+            )
+                .chain(),
+        );
     }
 }
 
@@ -29,17 +39,10 @@ fn is_menu(screen: Res<State<Screen>>, overlay: Res<State<InGameOverlay>>) -> bo
 fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
-    screen: Res<State<Screen>>,
-    overlay: Res<State<InGameOverlay>>,
     navigation: TabNavigation,
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,
 ) {
-    let settings_open = *screen.get() == Screen::Settings
-        || (*screen.get() == Screen::InGame && *overlay.get() == InGameOverlay::Settings);
-    if settings_open {
-        return;
-    }
     let previous = keys.just_pressed(KeyCode::ArrowUp)
         || keys.just_pressed(KeyCode::ArrowLeft)
         || gamepads.iter().any(|gamepad| {

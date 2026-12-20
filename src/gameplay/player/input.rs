@@ -4,7 +4,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
-use super::LookSensitivity;
+use super::{LocalSession, LookSensitivity};
 
 const MOUSE_SENSITIVITY: f32 = 0.0025;
 const STICK_LOOK_SPEED: f32 = 2.4;
@@ -51,6 +51,7 @@ pub(super) fn read_controls(
     time: Res<Time>,
     gamepads: Query<&Gamepad>,
     window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+    local: Res<LocalSession>,
     mut players: Query<&mut LocalInput>,
     sensitivity: Res<LookSensitivity>,
 ) {
@@ -75,35 +76,36 @@ pub(super) fn read_controls(
         f32::from(keyboard.pressed(positive)) - f32::from(keyboard.pressed(negative))
     };
     let gamepad = gamepads.iter().next();
-    for mut input in &mut players {
-        let keyboard_move = if accepts_keyboard {
-            Vec2::new(
-                axis(KeyCode::KeyD, KeyCode::KeyA),
-                axis(KeyCode::KeyW, KeyCode::KeyS),
-            )
+    let Ok(mut input) = players.get_mut(local.player) else {
+        return;
+    };
+    let keyboard_move = if accepts_keyboard {
+        Vec2::new(
+            axis(KeyCode::KeyD, KeyCode::KeyA),
+            axis(KeyCode::KeyW, KeyCode::KeyS),
+        )
+    } else {
+        Vec2::ZERO
+    };
+    let gamepad_move = gamepad
+        .map(Gamepad::left_stick)
+        .map(gamepad_movement)
+        .unwrap_or_default();
+    let gamepad_look = gamepad
+        .map(Gamepad::right_stick)
+        .map(gamepad_look)
+        .unwrap_or_default();
+
+    *input = LocalInput {
+        movement: (keyboard_move + gamepad_move).clamp_length_max(1.0),
+        look: if accepts_keyboard {
+            mouse_motion.delta * MOUSE_SENSITIVITY * sensitivity.mouse
         } else {
             Vec2::ZERO
-        };
-        let gamepad_move = gamepad
-            .map(Gamepad::left_stick)
-            .map(gamepad_movement)
-            .unwrap_or_default();
-        let gamepad_look = gamepad
-            .map(Gamepad::right_stick)
-            .map(gamepad_look)
-            .unwrap_or_default();
-
-        *input = LocalInput {
-            movement: (keyboard_move + gamepad_move).clamp_length_max(1.0),
-            look: if accepts_keyboard {
-                mouse_motion.delta * MOUSE_SENSITIVITY * sensitivity.mouse
-            } else {
-                Vec2::ZERO
-            } + gamepad_look * STICK_LOOK_SPEED * sensitivity.gamepad * time.delta_secs(),
-            jump: accepts_keyboard && keyboard.just_pressed(KeyCode::Space)
-                || gamepad.is_some_and(|gamepad| gamepad.just_pressed(GamepadButton::South)),
-        };
-    }
+        } + gamepad_look * STICK_LOOK_SPEED * sensitivity.gamepad * time.delta_secs(),
+        jump: accepts_keyboard && keyboard.just_pressed(KeyCode::Space)
+            || gamepad.is_some_and(|gamepad| gamepad.just_pressed(GamepadButton::South)),
+    };
 }
 
 #[cfg(test)]

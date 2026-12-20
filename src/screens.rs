@@ -1,4 +1,5 @@
 mod controller_navigation;
+pub(crate) use controller_navigation::MenuActivation;
 mod in_game;
 mod main_menu;
 mod menu_button;
@@ -59,3 +60,7 @@ impl Plugin for ScreensPlugin {
 fn spawn_menu_camera(mut commands: Commands, screen: Res<State<Screen>>) {
     commands.spawn((Camera2d, DespawnOnExit(*screen.get())));
 }
+
+#[cfg(test)]
+#[path = "screens/overlay_tests.rs"]
+mod overlay_tests;

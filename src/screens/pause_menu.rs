@@ -9,7 +9,7 @@ pub(super) struct PauseMenuPlugin;
 
 impl Plugin for PauseMenuPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, toggle_settings.run_if(in_state(Screen::InGame)))
+        app.add_systems(Update, handle_overlay_back.run_if(in_state(Screen::InGame)))
             .add_systems(
                 OnEnter(InGameOverlay::Settings),
                 (release_cursor, pause_game),
@@ -37,7 +37,7 @@ impl Plugin for PauseMenuPlugin {
     }
 }
 
-fn toggle_settings(
+fn handle_overlay_back(
     keyboard: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
     overlay: Res<State<InGameOverlay>>,
@@ -47,19 +47,20 @@ fn toggle_settings(
         || gamepads
             .iter()
             .any(|gamepad| gamepad.just_pressed(GamepadButton::Start));
-    let back = matches!(
-        overlay.get(),
-        InGameOverlay::Settings | InGameOverlay::Inventory | InGameOverlay::ChestInventory
-    ) && gamepads
+    let back = gamepads
         .iter()
         .any(|gamepad| gamepad.just_pressed(GamepadButton::East));
 
-    if toggle || back {
-        next_overlay.set(if *overlay.get() == InGameOverlay::Settings {
-            InGameOverlay::Playing
-        } else {
-            InGameOverlay::Settings
-        });
+    match overlay.get() {
+        InGameOverlay::Playing if toggle => next_overlay.set(InGameOverlay::Settings),
+        InGameOverlay::Inventory | InGameOverlay::ChestInventory if back => {
+            next_overlay.set(InGameOverlay::Playing);
+        }
+        InGameOverlay::Settings if toggle || back => next_overlay.set(InGameOverlay::Playing),
+        InGameOverlay::Inventory | InGameOverlay::ChestInventory if toggle => {
+            next_overlay.set(InGameOverlay::Settings);
+        }
+        _ => {}
     }
 }
 

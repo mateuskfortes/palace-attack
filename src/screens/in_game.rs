@@ -3,11 +3,11 @@ use bevy::{
     input_focus::tab_navigation::TabIndex,
     ui_widgets::{Activate, observe},
 };
-use std::f32::consts::FRAC_PI_2;
 
 use crate::gameplay::{
     building::{BuildKind, PlaceBuilding, placement::selected_placement},
-    world::grid::{CELL_SIZE, GRID_WIDTH, WorldGrid},
+    player::{LocalSession, ground_aim},
+    world::grid::WorldGrid,
 };
 
 use super::{
@@ -135,7 +135,8 @@ fn on_build_control(
     mut selection: ResMut<BuildSelection>,
     mut commands: Commands,
     overlay: Res<State<InGameOverlay>>,
-    camera_parents: Query<&ChildOf, With<Camera3d>>,
+    local: Option<Res<LocalSession>>,
+    transforms: Query<&Transform, Without<BuildPreview>>,
 ) {
     if *overlay.get() != InGameOverlay::Playing {
         return;
@@ -147,15 +148,27 @@ fn on_build_control(
         BuildActionKind::Select(kind) => selection.kind = kind,
         BuildActionKind::Rotate => selection.quarter_turns = (selection.quarter_turns + 1) % 4,
         BuildActionKind::Place => {
-            if let Ok(parent) = camera_parents.single() {
+            if let Some(local) = local
+                && let Some(target) = construction_target(&local, &transforms)
+            {
                 commands.trigger(PlaceBuilding {
-                    builder: parent.parent(),
+                    builder: local.player,
+                    target,
                     kind: selection.kind,
                     quarter_turns: selection.quarter_turns,
                 });
             }
         }
     }
+}
+
+fn construction_target(
+    local: &LocalSession,
+    transforms: &Query<&Transform, Without<BuildPreview>>,
+) -> Option<Vec2> {
+    let [body, camera] = transforms.get_many([local.player, local.camera]).ok()?;
+    let (origin, facing) = ground_aim(body, camera);
+    Some(origin + facing * 2.0)
 }
 
 fn spawn_preview(
@@ -188,7 +201,7 @@ fn spawn_preview(
         BuildPreview,
         Mesh3d(conveyor),
         MeshMaterial3d(valid),
-        Transform::from_xyz(0.0, 0.035, 0.0),
+        Transform::default(),
         Visibility::Hidden,
         DespawnOnExit(Screen::InGame),
     ));
@@ -198,8 +211,8 @@ fn update_preview(
     selection: Res<BuildSelection>,
     assets: Res<PreviewAssets>,
     grid: Res<WorldGrid>,
-    camera_parents: Query<&ChildOf, With<Camera3d>>,
-    bodies: Query<&Transform, Without<BuildPreview>>,
+    local: Res<LocalSession>,
+    transforms: Query<&Transform, Without<BuildPreview>>,
     preview: Single<
         (
             &mut Transform,
@@ -211,27 +224,19 @@ fn update_preview(
     >,
 ) {
     let (mut transform, mut mesh, mut material, mut visibility) = preview.into_inner();
-    let Ok(parent) = camera_parents.single() else {
+    let Some(target) = construction_target(&local, &transforms) else {
         *visibility = Visibility::Hidden;
         return;
     };
-    let Ok(body) = bodies.get(parent.parent()) else {
-        *visibility = Visibility::Hidden;
-        return;
-    };
-    let Some((footprint, pose)) = selected_placement(selection.kind, selection.quarter_turns, body)
+    let Some((footprint, pose)) =
+        selected_placement(selection.kind, selection.quarter_turns, target)
     else {
         *visibility = Visibility::Hidden;
         return;
     };
-    let size = footprint.world_size();
-    let turn = -(selection.quarter_turns as f32) * FRAC_PI_2;
-    let center = (pose.start.as_vec2() + Vec2::splat(0.5)) * CELL_SIZE
-        + (size - Vec2::ONE) * 0.5 * CELL_SIZE
-        - Vec2::splat(GRID_WIDTH * 0.5);
-    transform.translation.x = center.x;
-    transform.translation.z = center.y;
-    transform.rotation = Quat::from_rotation_y(turn);
+    let mut preview_transform = pose.transform(footprint);
+    preview_transform.translation.y += 0.035;
+    transform.set_if_neq(preview_transform);
     mesh.0 = match selection.kind {
         BuildKind::Conveyor | BuildKind::Collector => assets.conveyor.clone(),
         BuildKind::Chest => assets.chest.clone(),

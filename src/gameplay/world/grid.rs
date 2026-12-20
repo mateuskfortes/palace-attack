@@ -7,7 +7,7 @@ use bevy::{
 
 use super::chunks::{CHUNK_AREA, CHUNK_SIDE, Chunk, address};
 pub(crate) const CELL_SIZE: f32 = 1.0;
-const GRID_SIDE: u32 = 2 * CHUNK_SIDE;
+pub(super) const GRID_SIDE: u32 = 2 * CHUNK_SIDE;
 pub(crate) const GRID_WIDTH: f32 = GRID_SIDE as f32 * CELL_SIZE;
 
 #[derive(Debug)]
@@ -110,6 +110,16 @@ pub(crate) struct GridPose {
     pub(crate) local_rotation: Quat,
 }
 
+impl GridPose {
+    pub(crate) fn transform(self, footprint: &Footprint) -> Transform {
+        let size = self.turn.size(footprint.size);
+        let center = (self.start.as_vec2() + size.as_vec2() * 0.5) * CELL_SIZE
+            - Vec2::splat(GRID_WIDTH * 0.5);
+        Transform::from_xyz(center.x, self.height, center.y)
+            .with_rotation(self.turn.rotation() * self.local_rotation)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum PlacementError {
     InvalidFootprint,
@@ -139,15 +149,11 @@ impl WorldGrid {
         bundle: impl Bundle,
     ) -> Result<Entity, PlacementError> {
         let cells = self.cells_for(footprint, pose)?;
-        let size = pose.turn.size(footprint.size);
-        let center = (pose.start.as_vec2() + size.as_vec2() * 0.5) * CELL_SIZE
-            - Vec2::splat(GRID_WIDTH * 0.5);
         let cells: Arc<[UVec2]> = cells.into();
         let entity = commands
             .spawn((
                 GridPlacement(Arc::clone(&cells)),
-                Transform::from_xyz(center.x, pose.height, center.y)
-                    .with_rotation(pose.turn.rotation() * pose.local_rotation),
+                pose.transform(footprint),
                 bundle,
             ))
             .id();

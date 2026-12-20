@@ -1,6 +1,9 @@
 use bevy::prelude::*;
 
-use super::{chunks::CHUNK_SIDE, grid::GRID_WIDTH};
+use super::{
+    chunks::CHUNK_SIDE,
+    grid::{CELL_SIZE, GRID_SIDE, GRID_WIDTH},
+};
 
 #[derive(Resource, Default)]
 pub(super) struct GridDebug(bool);
@@ -31,13 +34,12 @@ pub(super) fn draw(mut gizmos: Gizmos, debug: Res<GridDebug>) {
     }
 
     let half = GRID_WIDTH * 0.5;
-    let cell = GRID_WIDTH / (2 * CHUNK_SIDE) as f32;
     let cell_color = Color::srgb(1.0, 0.92, 0.68);
     let chunk_color = Color::srgb(0.15, 0.95, 1.0);
 
-    for index in 0..=2 * CHUNK_SIDE {
-        let offset = -half + index as f32 * cell;
-        let color = if index % CHUNK_SIDE == 0 {
+    for index in 0..=GRID_SIDE {
+        let offset = -half + index as f32 * CELL_SIZE;
+        let color = if index == GRID_SIDE || index % CHUNK_SIDE == 0 {
             chunk_color
         } else {
             cell_color

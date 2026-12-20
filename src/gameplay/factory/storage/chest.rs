@@ -1,7 +1,10 @@
 use bevy::prelude::*;
 
 use crate::{
-    gameplay::{player::LocalPlayer, world::grid::WorldGrid},
+    gameplay::{
+        player::{LocalSession, ground_aim},
+        world::grid::WorldGrid,
+    },
     screens::{InGameOverlay, Screen},
 };
 
@@ -11,7 +14,13 @@ pub(crate) const SLOT_COUNT: usize = 27;
 pub(crate) struct StorageChest;
 
 #[derive(Resource, Default)]
-pub(crate) struct OpenChest(pub(crate) Option<Entity>);
+pub(crate) struct OpenChest(pub(crate) Option<ChestAccess>);
+
+#[derive(Clone, Copy)]
+pub(crate) struct ChestAccess {
+    pub(crate) player: Entity,
+    pub(crate) chest: Entity,
+}
 
 pub(crate) struct ChestPlugin;
 
@@ -31,7 +40,8 @@ fn interact_with_chest(
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
     overlay: Res<State<InGameOverlay>>,
-    players: Query<&Transform, With<LocalPlayer>>,
+    local: Res<LocalSession>,
+    transforms: Query<&Transform>,
     chests: Query<(), With<StorageChest>>,
     grid: Res<WorldGrid>,
     mut open_chest: ResMut<OpenChest>,
@@ -54,17 +64,20 @@ fn interact_with_chest(
         return;
     }
 
-    let Some(player) = players.iter().next() else {
+    let Ok([body, camera]) = transforms.get_many([local.player, local.camera]) else {
         return;
     };
-    let facing = player.rotation * Vec3::NEG_Z;
+    let (origin, facing) = ground_aim(body, camera);
     let chest = (1..=5).find_map(|step| {
-        let target = player.translation + facing * (step as f32 * 0.5);
-        grid.at_position(target.xz())
+        let target = origin + facing * (step as f32 * 0.5);
+        grid.at_position(target)
             .filter(|entity| chests.contains(*entity))
     });
     if let Some(entity) = chest {
-        open_chest.0 = Some(entity);
+        open_chest.0 = Some(ChestAccess {
+            player: local.player,
+            chest: entity,
+        });
         next_overlay.set(InGameOverlay::ChestInventory);
     }
 }

@@ -14,7 +14,7 @@ static CHEST: LazyLock<Footprint> =
 pub(crate) fn selected_placement(
     kind: BuildKind,
     quarter_turns: u8,
-    body: &Transform,
+    target: Vec2,
 ) -> Option<(&'static Footprint, GridPose)> {
     let footprint = match kind {
         BuildKind::Conveyor | BuildKind::Collector => &*SINGLE_CELL,
@@ -27,8 +27,7 @@ pub(crate) fn selected_placement(
         _ => GridTurn::Clockwise270,
     };
     let rotated_size = turn.size(footprint.size());
-    let target = body.translation + body.rotation * Vec3::NEG_Z * 2.0;
-    let target_cell = (target.xz() + Vec2::splat(GRID_WIDTH * 0.5)) / CELL_SIZE;
+    let target_cell = (target + Vec2::splat(GRID_WIDTH * 0.5)) / CELL_SIZE;
     let target_cell = target_cell.floor();
     if !target_cell.cmpge(Vec2::ZERO).all()
         || !target_cell.cmplt(Vec2::splat(GRID_WIDTH / CELL_SIZE)).all()

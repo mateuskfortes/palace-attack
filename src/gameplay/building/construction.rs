@@ -14,6 +14,7 @@ use super::{BuildKind, placement::selected_placement};
 #[derive(Event)]
 pub(crate) struct PlaceBuilding {
     pub(crate) builder: Entity,
+    pub(crate) target: Vec2,
     pub(crate) kind: BuildKind,
     pub(crate) quarter_turns: u8,
 }
@@ -24,12 +25,13 @@ pub(super) fn place_building(
     assets: Res<AssetServer>,
     mut grid: ResMut<WorldGrid>,
     area: Option<Res<BuildArea>>,
-    bodies: Query<&Transform>,
+    bodies: Query<(), With<Transform>>,
 ) {
-    let (Some(area), Ok(body)) = (area, bodies.get(request.builder)) else {
+    let Some(area) = area.filter(|_| bodies.contains(request.builder)) else {
         return;
     };
-    let Some((footprint, pose)) = selected_placement(request.kind, request.quarter_turns, body)
+    let Some((footprint, pose)) =
+        selected_placement(request.kind, request.quarter_turns, request.target)
     else {
         return;
     };
