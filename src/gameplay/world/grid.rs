@@ -66,10 +66,6 @@ impl Footprint {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the test scene only places unturned pieces")
-)]
 pub(crate) enum GridTurn {
     Zero = 0,
     Clockwise90 = 1,

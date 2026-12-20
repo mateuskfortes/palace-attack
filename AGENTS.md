@@ -39,9 +39,13 @@ assets/
 ├── materials/
 ├── models/
 │   ├── blender/
-│   │   └── cozy_ornamental_tree.blend
+│   │   ├── cozy_ornamental_tree.blend
+│   │   ├── cozy_conveyor_belt.blend
+│   │   └── cozy_storage_chest.blend
 │   └── final/
-│       └── cozy_ornamental_tree.glb
+│       ├── cozy_ornamental_tree.glb
+│       ├── cozy_conveyor_belt.glb
+│       └── cozy_storage_chest.glb
 ├── scenes/
 ├── textures/
 └── ui/
