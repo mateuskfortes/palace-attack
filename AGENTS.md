@@ -51,7 +51,8 @@ docs/
 │   ├── paleta-menu.md
 │   └── paleta-menu.png
 ├── technical/
-    └── assets.md
+│   ├── assets.md
+│   └── versioning.md
 src/
 ├── main.rs
 ├── app.rs
@@ -81,14 +82,19 @@ src/
     ├── player.rs
     ├── player/
     │   ├── input.rs
+    │   ├── input_tests.rs
     │   ├── movement.rs
+    │   ├── movement_tests.rs
     │   ├── camera.rs
     │   ├── tools.rs
     │   └── interaction.rs
     ├── world.rs
+    ├── world_tests.rs
     ├── world/
     │   ├── chunks.rs
+    │   ├── chunks_tests.rs
     │   ├── grid.rs
+    │   ├── grid_tests.rs
     │   ├── grid_debug.rs
     │   ├── terrain.rs
     │   └── spawning.rs
@@ -127,6 +133,7 @@ tests/
 - Mantenha módulos privados por padrão e exponha apenas o necessário entre funcionalidades.
 - Agrupe assets por tipo e dados de jogo por domínio em `assets/data/`.
 - Guarde arquivos-fonte editáveis do Blender em `assets/models/blender/` e modelos exportados para o jogo em `assets/models/final/`; use nomes descritivos em `snake_case` e caminhos do Bevy relativos a `assets/`.
+- Siga o versionamento semântico documentado em `docs/technical/versioning.md`; mantenha `Cargo.toml` como única fonte da versão do jogo.
 - Registre construções pelo retângulo que ocupam na grade XZ. Cada célula mede metade da altura de referência do jogador, e cada chunk tem 16 × 16 células. O chão e as superfícies fixas ficam fora do índice de construções.
 - Teste regras determinísticas de fábrica e combate sem depender da renderização. Coloque testes de integração em `tests/` e testes menores junto do módulo correspondente.
 - Comece com um pacote Cargo. Só introduza um workspace ou crates separados quando houver uma fronteira concreta de compilação ou dependência.

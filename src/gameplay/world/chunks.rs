@@ -9,3 +9,7 @@ pub(super) fn address(cell: UVec2) -> (UVec2, usize) {
     let local = cell % CHUNK_SIDE;
     (chunk, (local.y * CHUNK_SIDE + local.x) as usize)
 }
+
+#[cfg(test)]
+#[path = "chunks_tests.rs"]
+mod tests;

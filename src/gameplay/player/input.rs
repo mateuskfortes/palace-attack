@@ -15,6 +15,23 @@ pub(super) struct LocalInput {
     pub(super) jump: bool,
 }
 
+fn apply_deadzone(value: Vec2) -> Vec2 {
+    let magnitude = value.length();
+    if magnitude <= STICK_DEADZONE {
+        Vec2::ZERO
+    } else {
+        value.normalize() * ((magnitude - STICK_DEADZONE) / (1.0 - STICK_DEADZONE))
+    }
+}
+
+fn gamepad_movement(left_stick: Vec2) -> Vec2 {
+    apply_deadzone(left_stick)
+}
+
+fn gamepad_look(right_stick: Vec2) -> Vec2 {
+    apply_deadzone(Vec2::new(right_stick.x, -right_stick.y))
+}
+
 pub(super) fn capture_cursor(mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>) {
     cursor.grab_mode = CursorGrabMode::Locked;
     cursor.visible = false;
@@ -55,14 +72,6 @@ pub(super) fn read_controls(
         f32::from(keyboard.pressed(positive)) - f32::from(keyboard.pressed(negative))
     };
     let gamepad = gamepads.iter().next();
-    let stick = |value: Vec2| {
-        let magnitude = value.length();
-        if magnitude <= STICK_DEADZONE {
-            Vec2::ZERO
-        } else {
-            value.normalize() * ((magnitude - STICK_DEADZONE) / (1.0 - STICK_DEADZONE))
-        }
-    };
     for mut input in &mut players {
         let keyboard_move = if accepts_keyboard {
             Vec2::new(
@@ -74,13 +83,11 @@ pub(super) fn read_controls(
         };
         let gamepad_move = gamepad
             .map(Gamepad::left_stick)
-            .map(|stick| Vec2::new(stick.x, stick.y))
-            .map(stick)
+            .map(gamepad_movement)
             .unwrap_or_default();
         let gamepad_look = gamepad
             .map(Gamepad::right_stick)
-            .map(|stick| Vec2::new(stick.x, -stick.y))
-            .map(stick)
+            .map(gamepad_look)
             .unwrap_or_default();
 
         *input = LocalInput {
@@ -95,3 +102,7 @@ pub(super) fn read_controls(
         };
     }
 }
+
+#[cfg(test)]
+#[path = "input_tests.rs"]
+mod tests;

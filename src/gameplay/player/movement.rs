@@ -72,3 +72,7 @@ pub(super) fn walk(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "movement_tests.rs"]
+mod tests;

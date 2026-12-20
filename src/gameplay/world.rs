@@ -49,3 +49,7 @@ impl Plugin for WorldPlugin {
             );
     }
 }
+
+#[cfg(test)]
+#[path = "world_tests.rs"]
+mod tests;

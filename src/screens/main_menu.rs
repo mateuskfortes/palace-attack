@@ -22,6 +22,7 @@ impl Plugin for MainMenuPlugin {
 
 fn spawn_main_menu(mut commands: Commands, asset_server: Res<AssetServer>) {
     let font: Handle<Font> = asset_server.load("fonts/DejaVuSans.ttf");
+    let version_font = font.clone();
 
     commands.spawn(menu_layout::root()).with_children(|root| {
         root.spawn(menu_layout::column()).with_children(|panel| {
@@ -54,5 +55,20 @@ fn spawn_main_menu(mut commands: Commands, asset_server: Res<AssetServer>) {
             ));
         });
         root.spawn(menu_layout::illustration(&asset_server));
+        root.spawn((
+            Text::new(concat!("v", env!("CARGO_PKG_VERSION"))),
+            TextFont {
+                font: version_font.into(),
+                font_size: FontSize::Px(13.0),
+                ..default()
+            },
+            TextColor(super::palette::TEXT),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(24),
+                bottom: px(18),
+                ..default()
+            },
+        ));
     });
 }

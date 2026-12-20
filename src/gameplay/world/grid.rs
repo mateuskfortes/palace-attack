@@ -116,3 +116,7 @@ fn free_cells(mut world: DeferredWorld, context: HookContext) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "grid_tests.rs"]
+mod tests;
