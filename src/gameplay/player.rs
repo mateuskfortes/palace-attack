@@ -1,4 +1,6 @@
 mod camera;
+#[cfg(debug_assertions)]
+mod debug_inventory;
 mod input;
 mod movement;
 
@@ -7,12 +9,7 @@ use bevy::{prelude::*, ui::IsDefaultUiCamera};
 use crate::screens::{InGameOverlay, Screen};
 
 use self::input::LocalInput;
-use super::{
-    PLAYER_HEIGHT,
-    factory::{inventory::Inventory, items::ItemId},
-};
-
-const STARTING_WOOD: u32 = 10;
+use super::{PLAYER_HEIGHT, factory::inventory::Inventory};
 
 pub(super) struct PlayerPlugin;
 
@@ -67,8 +64,9 @@ impl Plugin for PlayerPlugin {
 }
 
 fn spawn(mut commands: Commands) {
-    let mut inventory = Inventory::default();
-    debug_assert_eq!(inventory.add(ItemId::Wood, STARTING_WOOD), 0);
+    let inventory = Inventory::default();
+    #[cfg(debug_assertions)]
+    let inventory = debug_inventory::with_starting_items(inventory);
     let player = commands
         .spawn((
             Name::new("Jogador local"),

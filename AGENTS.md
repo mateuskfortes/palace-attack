@@ -115,6 +115,7 @@ src/
     │   ├── movement.rs
     │   ├── movement_tests.rs
     │   ├── camera.rs
+    │   ├── debug_inventory.rs
     │   ├── tools.rs
     │   └── interaction.rs
     ├── world.rs
@@ -183,6 +184,7 @@ tests/
 - Registre em `docs/ai/changes/` decisões e mudanças duradouras que ajudem agentes futuros, seguindo `docs/ai/README.md`. Faça uma nota por mudança coerente, ligada ao commit quando existir; não duplique cada commit nem use esse registro como estado atual do projeto. Antes de uma tarefa, procure só as notas relevantes ao domínio com `rg`; confirme os fatos no código e na documentação atual.
 - Registre apenas as células que cada construção ocupa na grade XZ. A célula inicial é o canto do retângulo que envolve o footprint após a rotação de 0°, 90°, 180° ou 270°. O pivô do modelo fica no centro da base desse retângulo. Cada célula mede 1 m e cada chunk agrupa 16 × 16 células. A grade atual mede 32 × 32 células, divididas em 2 × 2 chunks. O chão e as superfícies fixas ficam fora do índice de construções.
 - Toda ação de construção disponível por teclado também deve ser acessível no controle Xbox. Na tela de jogo, D-pad esquerdo/direito seleciona a construção, RT coloca e B gira. Exiba esses atalhos junto aos atalhos de teclado na interface.
+- Os itens iniciais de teste ficam em `gameplay/player/debug_inventory.rs` e são aplicados apenas quando `debug_assertions` está ativo. No perfil release padrão, o jogador começa com o inventário vazio.
 - O inventário abre com I ou Y e fecha com I, Y ou B. D-pad e setas navegam por linha e coluna. Na troca com um baú, esquerda e direita atravessam para o painel vizinho na borda da grade.
 - Mire para um baú próximo e use F ou X para abrir e fechar. Clique ou Enter/A transfere a pilha selecionada; pilhas que não couberem ficam parcialmente no inventário de origem.
 - Teste regras determinísticas de fábrica e combate sem depender da renderização. Coloque testes de integração em `tests/` e testes menores junto do módulo correspondente.
