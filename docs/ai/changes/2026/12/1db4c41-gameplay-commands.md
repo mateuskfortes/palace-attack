@@ -1,7 +1,7 @@
 # Colocação, transferência e identidade da esteira
 
 - Data: 2026-12-20
-- Commit: `pendente`
+- Commit: `1db4c41`
 - Domínios: construção, inventário, esteiras
 
 ## Mudança
