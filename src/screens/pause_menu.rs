@@ -17,6 +17,22 @@ impl Plugin for PauseMenuPlugin {
             .add_systems(
                 OnExit(InGameOverlay::Settings),
                 (capture_cursor, resume_game),
+            )
+            .add_systems(
+                OnEnter(InGameOverlay::Inventory),
+                (release_cursor, pause_game),
+            )
+            .add_systems(
+                OnExit(InGameOverlay::Inventory),
+                (capture_cursor, resume_game),
+            )
+            .add_systems(
+                OnEnter(InGameOverlay::ChestInventory),
+                (release_cursor, pause_game),
+            )
+            .add_systems(
+                OnExit(InGameOverlay::ChestInventory),
+                (capture_cursor, resume_game),
             );
     }
 }
@@ -31,10 +47,12 @@ fn toggle_settings(
         || gamepads
             .iter()
             .any(|gamepad| gamepad.just_pressed(GamepadButton::Start));
-    let back = *overlay.get() == InGameOverlay::Settings
-        && gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::East));
+    let back = matches!(
+        overlay.get(),
+        InGameOverlay::Settings | InGameOverlay::Inventory | InGameOverlay::ChestInventory
+    ) && gamepads
+        .iter()
+        .any(|gamepad| gamepad.just_pressed(GamepadButton::East));
 
     if toggle || back {
         next_overlay.set(if *overlay.get() == InGameOverlay::Settings {

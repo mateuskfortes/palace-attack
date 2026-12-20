@@ -3,7 +3,7 @@ mod in_game;
 mod main_menu;
 mod menu_button;
 mod menu_layout;
-mod palette;
+pub(crate) mod palette;
 mod pause_menu;
 mod settings;
 
@@ -22,6 +22,8 @@ pub(crate) enum Screen {
 pub(crate) enum InGameOverlay {
     #[default]
     Playing,
+    Inventory,
+    ChestInventory,
     Settings,
 }
 

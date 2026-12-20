@@ -8,9 +8,12 @@ use bevy::{
 };
 use std::f32::consts::FRAC_PI_2;
 
-use crate::gameplay::world::{
-    WalkableSurface,
-    grid::{CELL_SIZE, Footprint, GRID_WIDTH, GridPose, GridTurn, WorldGrid},
+use crate::gameplay::{
+    factory::{inventory::Inventory, storage::chest},
+    world::{
+        WalkableSurface,
+        grid::{CELL_SIZE, Footprint, GRID_WIDTH, GridPose, GridTurn, WorldGrid},
+    },
 };
 
 use super::{
@@ -321,7 +324,7 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
                 ));
             }
             root.spawn((
-                Text::new("Xbox · D-pad ◀ / ▶ alterna as construções"),
+                Text::new("F / X abre o baú · D-pad ◀ / ▶ alterna as construções"),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(14.0),
@@ -375,7 +378,7 @@ fn on_build_control(
                 ),
             };
             let scene = GltfAssetLabel::Scene(0).from_asset(model);
-            let _ = grid.place(
+            if let Ok(entity) = grid.place(
                 &mut commands,
                 &footprint,
                 pose,
@@ -384,7 +387,13 @@ fn on_build_control(
                     Name::new(name),
                     WorldAssetRoot(assets.load(scene)),
                 ),
-            );
+            ) && selection.kind == BuildKind::Chest
+            {
+                commands.entity(entity).insert((
+                    chest::StorageChest,
+                    Inventory::with_slots(chest::SLOT_COUNT),
+                ));
+            }
         }
     }
 }

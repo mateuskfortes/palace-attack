@@ -66,7 +66,9 @@ docs/
 │   └── changes/
 │       └── 2026/
 │           └── 12/
-│               └── ce05771-grid-build-models.md
+│               ├── ce05771-grid-build-models.md
+│               ├── 2026-12-20-wood-nine-slot-inventory.md
+│               └── 2026-12-20-chest-inventory-transfer.md
 ├── design/
 │   ├── paleta-menu.md
 │   └── paleta-menu.png
@@ -163,6 +165,7 @@ tests/
 - Agrupe sistemas relacionados à mesma mecânica. Separe componentes, recursos ou sistemas em arquivos próprios quando isso melhorar a navegação, sem criar arquivos genéricos por obrigação.
 - `screens/settings.rs` compõe as abas de configuração; implemente cada categoria em `screens/settings/<categoria>.rs` e mantenha seus valores de runtime fora da apresentação.
 - Organize a fábrica por mecânica, não por item individual. `factory/items.rs` define identidade, pilhas e definições compartilhadas; `factory/items/catalog.rs` consulta o catálogo de itens. Inventários ficam em `inventory.rs`; armazenamento e baús em `storage/`; transporte, esteiras, conectores e transferências em `logistics/`. Receitas e máquinas ficam nos módulos próprios de produção.
+- O inventário do jogador tem 9 slots e o baú tem 27. Ambos usam o componente `Inventory`; cada slot comporta uma pilha de um tipo de item e o limite vem do catálogo. A UI e a transferência entre eles ficam em `ui/inventory.rs`; as regras de pilha ficam em `gameplay/factory/inventory.rs`.
 - Construções da fábrica usam as regras compartilhadas de colocação e validação em `building/`. Módulos de armazenamento e logística definem o comportamento específico do baú, da esteira e do conector, sem duplicar o índice da grade.
 - Mantenha módulos privados por padrão e exponha apenas o necessário entre funcionalidades.
 - Agrupe assets por tipo e dados de jogo por domínio em `assets/data/`.
@@ -175,6 +178,8 @@ tests/
 - Registre em `docs/ai/changes/` decisões e mudanças duradouras que ajudem agentes futuros, seguindo `docs/ai/README.md`. Faça uma nota por mudança coerente, ligada ao commit quando existir; não duplique cada commit nem use esse registro como estado atual do projeto. Antes de uma tarefa, procure só as notas relevantes ao domínio com `rg`; confirme os fatos no código e na documentação atual.
 - Registre apenas as células que cada construção ocupa na grade XZ. A célula inicial é o canto do retângulo que envolve o footprint após a rotação de 0°, 90°, 180° ou 270°. O pivô do modelo fica no centro da base desse retângulo. Cada célula mede 1 m e cada chunk agrupa 16 × 16 células. A grade atual mede 32 × 32 células, divididas em 2 × 2 chunks. O chão e as superfícies fixas ficam fora do índice de construções.
 - Toda ação de construção disponível por teclado também deve ser acessível no controle Xbox. Na tela de jogo, D-pad esquerdo/direito seleciona a construção, RT coloca e B gira. Exiba esses atalhos junto aos atalhos de teclado na interface.
+- O inventário abre com I ou Y e fecha com I, Y ou B. D-pad e setas navegam pelos slots.
+- Mire para um baú próximo e use F ou X para abrir e fechar. Clique ou Enter/A transfere a pilha selecionada; pilhas que não couberem ficam parcialmente no inventário de origem.
 - Teste regras determinísticas de fábrica e combate sem depender da renderização. Coloque testes de integração em `tests/` e testes menores junto do módulo correspondente.
 - Comece com um pacote Cargo. Só introduza um workspace ou crates separados quando houver uma fronteira concreta de compilação ou dependência.
 - Não adicione dependências, formatos de dados ou infraestrutura de build sem uma necessidade definida pelo jogo.

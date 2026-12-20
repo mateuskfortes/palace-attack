@@ -7,9 +7,17 @@ use bevy::prelude::*;
 use crate::screens::{InGameOverlay, Screen};
 
 use self::input::LocalInput;
-use super::PLAYER_HEIGHT;
+use super::{
+    PLAYER_HEIGHT,
+    factory::{inventory::Inventory, items::ItemId},
+};
+
+const STARTING_WOOD: u32 = 10;
 
 pub(super) struct PlayerPlugin;
+
+#[derive(Component)]
+pub(crate) struct LocalPlayer;
 
 #[derive(Resource)]
 pub(crate) struct LookSensitivity {
@@ -42,9 +50,13 @@ impl Plugin for PlayerPlugin {
 }
 
 fn spawn(mut commands: Commands) {
+    let mut inventory = Inventory::default();
+    debug_assert_eq!(inventory.add(ItemId::Wood, STARTING_WOOD), 0);
     commands
         .spawn((
             Name::new("Jogador local"),
+            LocalPlayer,
+            inventory,
             LocalInput::default(),
             movement::VerticalMotion::default(),
             Transform::default(),

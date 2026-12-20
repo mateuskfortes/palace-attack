@@ -19,7 +19,11 @@ impl Plugin for ControllerNavigationPlugin {
 
 fn is_menu(screen: Res<State<Screen>>, overlay: Res<State<InGameOverlay>>) -> bool {
     matches!(screen.get(), Screen::MainMenu | Screen::Settings)
-        || (*screen.get() == Screen::InGame && *overlay.get() == InGameOverlay::Settings)
+        || (*screen.get() == Screen::InGame
+            && matches!(
+                overlay.get(),
+                InGameOverlay::Inventory | InGameOverlay::ChestInventory | InGameOverlay::Settings
+            ))
 }
 
 fn navigate(
