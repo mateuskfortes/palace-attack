@@ -41,11 +41,21 @@ assets/
 │   ├── blender/
 │   │   ├── cozy_ornamental_tree.blend
 │   │   ├── cozy_conveyor_belt.blend
-│   │   └── cozy_storage_chest.blend
+│   │   ├── cozy_storage_chest.blend
+│   │   └── factory/
+│   │       └── logistics/
+│   │           └── collectors/
+│   │               └── wooden_belt_collector/
+│   │                   └── wooden_belt_collector.blend
 │   └── final/
 │       ├── cozy_ornamental_tree.glb
 │       ├── cozy_conveyor_belt.glb
-│       └── cozy_storage_chest.glb
+│       ├── cozy_storage_chest.glb
+│       └── factory/
+│           └── logistics/
+│               └── collectors/
+│                   └── wooden_belt_collector/
+│                       └── wooden_belt_collector.glb
 ├── scenes/
 ├── textures/
 └── ui/

@@ -60,9 +60,8 @@ fn prepare_conveyor_animation(
     asset_server: Res<AssetServer>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
 ) {
-    let clip = asset_server.load(
-        GltfAssetLabel::Animation(0).from_asset("models/final/cozy_conveyor_belt.glb"),
-    );
+    let clip = asset_server
+        .load(GltfAssetLabel::Animation(0).from_asset("models/final/cozy_conveyor_belt.glb"));
     let (graph, node) = AnimationGraph::from_clip(clip);
     commands.insert_resource(ConveyorAnimation {
         graph: graphs.add(graph),
@@ -100,6 +99,25 @@ enum BuildKind {
     #[default]
     Conveyor,
     Chest,
+    Collector,
+}
+
+impl BuildKind {
+    fn previous(self) -> Self {
+        match self {
+            Self::Conveyor => Self::Collector,
+            Self::Chest => Self::Conveyor,
+            Self::Collector => Self::Chest,
+        }
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Conveyor => Self::Chest,
+            Self::Chest => Self::Collector,
+            Self::Collector => Self::Conveyor,
+        }
+    }
 }
 
 #[derive(Resource, Default)]
@@ -127,8 +145,7 @@ struct BuildActionComponent(BuildActionKind);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BuildActionKind {
-    Conveyor,
-    Chest,
+    Select(BuildKind),
     Place,
     Rotate,
 }
@@ -267,8 +284,11 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
                 position_type: PositionType::Absolute,
                 left: px(20),
                 bottom: px(20),
+                width: px(920),
                 flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
                 column_gap: px(8),
+                row_gap: px(8),
                 align_items: AlignItems::Center,
                 padding: UiRect::all(px(10)),
                 border_radius: BorderRadius::all(px(8)),
@@ -279,10 +299,19 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
         ))
         .with_children(|root| {
             for (label, action, index) in [
-                ("Esteira · 1 / ←", BuildActionKind::Conveyor, 0),
-                ("Baú · 2 / →", BuildActionKind::Chest, 1),
-                ("Colocar · E / RT", BuildActionKind::Place, 2),
-                ("Girar · R / B", BuildActionKind::Rotate, 3),
+                (
+                    "Esteira · 1",
+                    BuildActionKind::Select(BuildKind::Conveyor),
+                    0,
+                ),
+                ("Baú · 2", BuildActionKind::Select(BuildKind::Chest), 1),
+                (
+                    "Coletor · 3",
+                    BuildActionKind::Select(BuildKind::Collector),
+                    2,
+                ),
+                ("Colocar · E / RT", BuildActionKind::Place, 3),
+                ("Girar · R / B", BuildActionKind::Rotate, 4),
             ] {
                 root.spawn((
                     menu_button(label, font.clone(), MenuButton::Secondary),
@@ -291,6 +320,19 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
                     observe(on_build_control),
                 ));
             }
+            root.spawn((
+                Text::new("Xbox · D-pad ◀ / ▶ alterna as construções"),
+                TextFont {
+                    font: font.clone().into(),
+                    font_size: FontSize::Px(14.0),
+                    ..default()
+                },
+                TextColor(super::palette::TEXT.with_alpha(0.72)),
+                Node {
+                    width: px(880),
+                    ..default()
+                },
+            ));
         });
 }
 
@@ -309,8 +351,7 @@ fn on_build_control(
         return;
     };
     match action.0 {
-        BuildActionKind::Conveyor => selection.kind = BuildKind::Conveyor,
-        BuildActionKind::Chest => selection.kind = BuildKind::Chest,
+        BuildActionKind::Select(kind) => selection.kind = kind,
         BuildActionKind::Rotate => selection.quarter_turns = (selection.quarter_turns + 1) % 4,
         BuildActionKind::Place => {
             let Some(area) = area.0 else {
@@ -325,14 +366,12 @@ fn on_build_control(
             let Some((footprint, pose)) = selected_placement(&selection, body) else {
                 return;
             };
-            let (_, model, name) = match selection.kind {
-                BuildKind::Conveyor => {
-                    (UVec2::ONE, "models/final/cozy_conveyor_belt.glb", "Esteira")
-                }
-                BuildKind::Chest => (
-                    UVec2::splat(2),
-                    "models/final/cozy_storage_chest.glb",
-                    "Baú",
+            let (model, name) = match selection.kind {
+                BuildKind::Conveyor => ("models/final/cozy_conveyor_belt.glb", "Esteira"),
+                BuildKind::Chest => ("models/final/cozy_storage_chest.glb", "Baú"),
+                BuildKind::Collector => (
+                    "models/final/factory/logistics/collectors/wooden_belt_collector/wooden_belt_collector.glb",
+                    "Coletor de esteira",
                 ),
             };
             let scene = GltfAssetLabel::Scene(0).from_asset(model);
@@ -357,6 +396,7 @@ fn selected_placement(
     let size = match selection.kind {
         BuildKind::Conveyor => UVec2::ONE,
         BuildKind::Chest => UVec2::splat(2),
+        BuildKind::Collector => UVec2::ONE,
     };
     let turn = match selection.quarter_turns {
         0 => GridTurn::Zero,
@@ -465,7 +505,7 @@ fn update_preview(
     transform.translation.z = center.y;
     transform.rotation = Quat::from_rotation_y(turn);
     mesh.0 = match selection.kind {
-        BuildKind::Conveyor => assets.conveyor.clone(),
+        BuildKind::Conveyor | BuildKind::Collector => assets.conveyor.clone(),
         BuildKind::Chest => assets.chest.clone(),
     };
     material.0 = if grid.can_place(&footprint, pose) {
@@ -479,20 +519,29 @@ fn update_preview(
 fn build_hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<&Gamepad>,
+    mut selection: ResMut<BuildSelection>,
     mut commands: Commands,
     controls: Query<(Entity, &BuildActionComponent)>,
 ) {
     let gamepad = gamepads.iter().next();
+    if gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::DPadLeft)) {
+        selection.kind = selection.kind.previous();
+    }
+    if gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::DPadRight)) {
+        selection.kind = selection.kind.next();
+    }
     let actions = [
         (
-            keys.just_pressed(KeyCode::Digit1)
-                || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::DPadLeft)),
-            BuildActionKind::Conveyor,
+            keys.just_pressed(KeyCode::Digit1),
+            BuildActionKind::Select(BuildKind::Conveyor),
         ),
         (
-            keys.just_pressed(KeyCode::Digit2)
-                || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::DPadRight)),
-            BuildActionKind::Chest,
+            keys.just_pressed(KeyCode::Digit2),
+            BuildActionKind::Select(BuildKind::Chest),
+        ),
+        (
+            keys.just_pressed(KeyCode::Digit3),
+            BuildActionKind::Select(BuildKind::Collector),
         ),
         (
             keys.just_pressed(KeyCode::KeyE)
