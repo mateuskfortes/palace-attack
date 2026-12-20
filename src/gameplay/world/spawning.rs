@@ -4,7 +4,7 @@ use crate::screens::Screen;
 
 use super::{
     WalkableSurface,
-    grid::{Footprint, GRID_WIDTH, GridPose, GridTurn, WorldGrid},
+    grid::{CELL_SIZE, GRID_WIDTH},
 };
 
 #[derive(Resource)]
@@ -15,7 +15,6 @@ pub(super) fn spawn_test_area(
     asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut grid: ResMut<WorldGrid>,
 ) {
     let tile_width = GRID_WIDTH / 8.0;
     let tile = meshes.add(Plane3d::default().mesh().size(tile_width, tile_width));
@@ -27,11 +26,9 @@ pub(super) fn spawn_test_area(
     let marker_material = materials.add(Color::srgb_u8(0x28, 0x69, 0x83));
     let edge = GRID_WIDTH * 0.5;
     let rise: f32 = 1.2;
-    let ramp_footprint = Footprint::rectangle(UVec2::new(6, 6)).unwrap();
-    let platform_footprint = Footprint::rectangle(UVec2::new(6, 4)).unwrap();
-    let ramp_base = ramp_footprint.world_size();
+    let ramp_base = Vec2::splat(6.0 * CELL_SIZE);
     let ramp_size = Vec2::new(ramp_base.x, ramp_base.y.hypot(rise));
-    let platform_size = platform_footprint.world_size();
+    let platform_size = Vec2::new(6.0, 4.0) * CELL_SIZE;
     let ramp = meshes.add(Plane3d::default().mesh().size(ramp_size.x, ramp_size.y));
     let platform = meshes.add(
         Plane3d::default()
@@ -97,43 +94,25 @@ pub(super) fn spawn_test_area(
         })
         .id();
     commands.insert_resource(BuildArea(area));
-
-    grid.place(
-        &mut commands,
-        &ramp_footprint,
-        GridPose {
-            start: UVec2::new(13, 8),
-            turn: GridTurn::Zero,
-            height: rise * 0.5,
-            local_rotation: Quat::from_rotation_x(rise.atan2(ramp_base.y)),
+    commands.spawn((
+        ChildOf(area),
+        Name::new("Rampa"),
+        WalkableSurface { size: ramp_size },
+        Mesh3d(ramp),
+        MeshMaterial3d(raised_floor.clone()),
+        Transform::from_xyz(0.0, rise * 0.5, -5.0)
+            .with_rotation(Quat::from_rotation_x(rise.atan2(ramp_base.y))),
+        DespawnOnExit(Screen::InGame),
+    ));
+    commands.spawn((
+        ChildOf(area),
+        Name::new("Plataforma"),
+        WalkableSurface {
+            size: platform_size,
         },
-        (
-            ChildOf(area),
-            Name::new("Rampa"),
-            WalkableSurface { size: ramp_size },
-            Mesh3d(ramp),
-            MeshMaterial3d(raised_floor.clone()),
-        ),
-    )
-    .expect("a rampa de teste cabe na grade");
-    grid.place(
-        &mut commands,
-        &platform_footprint,
-        GridPose {
-            start: UVec2::new(13, 4),
-            turn: GridTurn::Zero,
-            height: rise,
-            local_rotation: Quat::IDENTITY,
-        },
-        (
-            ChildOf(area),
-            Name::new("Plataforma"),
-            WalkableSurface {
-                size: platform_size,
-            },
-            Mesh3d(platform),
-            MeshMaterial3d(raised_floor),
-        ),
-    )
-    .expect("a plataforma de teste cabe na grade e não sobrepõe a rampa");
+        Mesh3d(platform),
+        MeshMaterial3d(raised_floor),
+        Transform::from_xyz(0.0, rise, -10.0),
+        DespawnOnExit(Screen::InGame),
+    ));
 }

@@ -38,6 +38,7 @@ pub(crate) struct WorldPlugin;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<grid_debug::GridDebug>()
+            .init_resource::<grid::GridDebugLayer>()
             .add_systems(
                 OnEnter(crate::screens::Screen::InGame),
                 (grid_debug::configure, spawning::spawn_test_area),

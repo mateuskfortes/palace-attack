@@ -19,15 +19,6 @@ pub(crate) struct LocalSession {
     pub(crate) camera: Entity,
 }
 
-pub(crate) fn ground_aim(body: &Transform, camera: &Transform) -> (Vec2, Vec2) {
-    let origin = body.transform_point(camera.translation).xz();
-    // Construction and chest reach are measured on the XZ grid.
-    let facing = (body.rotation * camera.rotation * Vec3::NEG_Z)
-        .xz()
-        .normalize_or_zero();
-    (origin, facing)
-}
-
 #[derive(Resource)]
 pub(crate) struct LookSensitivity {
     pub(crate) mouse: f32,

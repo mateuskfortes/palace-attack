@@ -5,9 +5,12 @@ use bevy::{
 };
 
 use crate::gameplay::{
-    building::{BuildKind, PlaceBuilding, placement::selected_placement},
-    player::{LocalSession, ground_aim},
-    world::grid::WorldGrid,
+    building::{
+        BuildKind, PlaceBuilding,
+        placement::{selected_placement, target_from_aim},
+    },
+    player::LocalSession,
+    world::grid::{CELL_SIZE, GridDebugLayer, WorldGrid},
 };
 
 use super::{
@@ -137,6 +140,7 @@ fn on_build_control(
     overlay: Res<State<InGameOverlay>>,
     local: Option<Res<LocalSession>>,
     transforms: Query<&Transform, Without<BuildPreview>>,
+    grid: Res<WorldGrid>,
 ) {
     if *overlay.get() != InGameOverlay::Playing {
         return;
@@ -149,7 +153,7 @@ fn on_build_control(
         BuildActionKind::Rotate => selection.quarter_turns = (selection.quarter_turns + 1) % 4,
         BuildActionKind::Place => {
             if let Some(local) = local
-                && let Some(target) = construction_target(&local, &transforms)
+                && let Some(target) = construction_target(&local, &transforms, &grid)
             {
                 commands.trigger(PlaceBuilding {
                     builder: local.player,
@@ -165,10 +169,12 @@ fn on_build_control(
 fn construction_target(
     local: &LocalSession,
     transforms: &Query<&Transform, Without<BuildPreview>>,
-) -> Option<Vec2> {
+    grid: &WorldGrid,
+) -> Option<crate::gameplay::world::grid::GridRayHit> {
     let [body, camera] = transforms.get_many([local.player, local.camera]).ok()?;
-    let (origin, facing) = ground_aim(body, camera);
-    Some(origin + facing * 2.0)
+    let origin = body.transform_point(camera.translation);
+    let direction = body.rotation * camera.rotation * Vec3::NEG_Z;
+    target_from_aim(grid, origin, direction)
 }
 
 fn spawn_preview(
@@ -188,8 +194,8 @@ fn spawn_preview(
         unlit: true,
         ..default()
     });
-    let conveyor = meshes.add(Plane3d::default().mesh().size(0.94, 0.94));
-    let chest = meshes.add(Plane3d::default().mesh().size(1.94, 1.94));
+    let conveyor = meshes.add(Cuboid::new(0.94, 0.94, 0.94));
+    let chest = meshes.add(Cuboid::new(1.94, 1.94, 1.94));
     commands.insert_resource(PreviewAssets {
         conveyor: conveyor.clone(),
         chest,
@@ -211,6 +217,7 @@ fn update_preview(
     selection: Res<BuildSelection>,
     assets: Res<PreviewAssets>,
     grid: Res<WorldGrid>,
+    mut debug_layer: ResMut<GridDebugLayer>,
     local: Res<LocalSession>,
     transforms: Query<&Transform, Without<BuildPreview>>,
     preview: Single<
@@ -224,7 +231,7 @@ fn update_preview(
     >,
 ) {
     let (mut transform, mut mesh, mut material, mut visibility) = preview.into_inner();
-    let Some(target) = construction_target(&local, &transforms) else {
+    let Some(target) = construction_target(&local, &transforms, &grid) else {
         *visibility = Visibility::Hidden;
         return;
     };
@@ -235,8 +242,9 @@ fn update_preview(
         return;
     };
     let mut preview_transform = pose.transform(footprint);
-    preview_transform.translation.y += 0.035;
+    preview_transform.translation.y += pose.turn.size(footprint.size()).y as f32 * CELL_SIZE * 0.5;
     transform.set_if_neq(preview_transform);
+    debug_layer.0 = pose.start.y;
     mesh.0 = match selection.kind {
         BuildKind::Conveyor | BuildKind::Collector => assets.conveyor.clone(),
         BuildKind::Chest => assets.chest.clone(),

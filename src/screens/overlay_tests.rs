@@ -57,13 +57,12 @@ fn game_with_chest() -> (App, Entity, Entity) {
         .run_system_once(move |mut commands: Commands, mut grid: ResMut<WorldGrid>| {
             grid.place(
                 &mut commands,
-                &Footprint::rectangle(UVec2::splat(2)).unwrap(),
+                &Footprint::rectangle(UVec3::splat(2)).unwrap(),
                 GridPose {
-                    start: UVec2::new(center, center - 3),
+                    start: UVec3::new(center, 0, center - 3),
                     turn: GridTurn::Zero,
-                    height: 0.0,
-                    local_rotation: Quat::IDENTITY,
                 },
+                false,
                 (StorageChest, Inventory::with_slots(SLOT_COUNT)),
             )
             .unwrap()

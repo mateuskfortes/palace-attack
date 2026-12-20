@@ -2,19 +2,37 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
-use crate::gameplay::world::grid::{CELL_SIZE, Footprint, GRID_WIDTH, GridPose, GridTurn};
+use crate::gameplay::world::grid::{Footprint, GridPose, GridRayHit, GridTurn, WorldGrid};
 
 use super::BuildKind;
 
+const BUILD_REACH: f32 = 2.0;
+
+pub(crate) fn target_from_aim(
+    grid: &WorldGrid,
+    origin: Vec3,
+    direction: Vec3,
+) -> Option<GridRayHit> {
+    grid.raycast(origin, direction, BUILD_REACH).or_else(|| {
+        // Keep ground placement usable when the camera points above the floor.
+        let forward = direction.xz().normalize_or_zero();
+        WorldGrid::floor_target(origin.xz() + forward * BUILD_REACH)
+    })
+}
+
 static SINGLE_CELL: LazyLock<Footprint> =
-    LazyLock::new(|| Footprint::rectangle(UVec2::ONE).expect("a peça de uma célula cabe na grade"));
-static CHEST: LazyLock<Footprint> =
-    LazyLock::new(|| Footprint::rectangle(UVec2::splat(2)).expect("o baú de 2 × 2 cabe na grade"));
+    LazyLock::new(|| Footprint::rectangle(UVec3::ONE).expect("a peça de uma célula cabe na grade"));
+static CHEST: LazyLock<Footprint> = LazyLock::new(|| {
+    Footprint::rectangle(UVec3::splat(2))
+        .expect("o baú de 2 × 2 × 2 cabe na grade")
+        .with_support_cells(vec![UVec3::ZERO, UVec3::X, UVec3::Z, UVec3::new(1, 0, 1)])
+        .expect("as quatro células da base do baú são pontos de apoio")
+});
 
 pub(crate) fn selected_placement(
     kind: BuildKind,
     quarter_turns: u8,
-    target: Vec2,
+    hit: GridRayHit,
 ) -> Option<(&'static Footprint, GridPose)> {
     let footprint = match kind {
         BuildKind::Conveyor | BuildKind::Collector => &*SINGLE_CELL,
@@ -26,25 +44,26 @@ pub(crate) fn selected_placement(
         2 => GridTurn::Clockwise180,
         _ => GridTurn::Clockwise270,
     };
-    let rotated_size = turn.size(footprint.size());
-    let target_cell = (target + Vec2::splat(GRID_WIDTH * 0.5)) / CELL_SIZE;
-    let target_cell = target_cell.floor();
-    if !target_cell.cmpge(Vec2::ZERO).all()
-        || !target_cell.cmplt(Vec2::splat(GRID_WIDTH / CELL_SIZE)).all()
-    {
-        return None;
-    }
-    let Some(start) = target_cell.as_uvec2().checked_sub(rotated_size / 2) else {
-        return None;
-    };
+    Some((footprint, GridPose::from_hit(footprint, turn, hit)?))
+}
 
-    Some((
-        footprint,
-        GridPose {
-            start,
-            turn,
-            height: 0.0,
-            local_rotation: Quat::IDENTITY,
-        },
-    ))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_camera_aim_can_place_every_building_on_the_floor() {
+        let grid = WorldGrid::default();
+        let origin = Vec3::new(0.5, 1.65, 0.5);
+        let hit = target_from_aim(&grid, origin, Vec3::NEG_Z).unwrap();
+        assert_eq!(hit.cell, UVec3::new(16, 0, 14));
+
+        for kind in [BuildKind::Conveyor, BuildKind::Collector, BuildKind::Chest] {
+            let (footprint, pose) = selected_placement(kind, 0, hit).unwrap();
+            assert!(grid.can_place(footprint, pose));
+        }
+
+        let hit = target_from_aim(&grid, origin, Vec3::NEG_Y).unwrap();
+        assert_eq!(hit.cell, UVec3::new(16, 0, 16));
+    }
 }

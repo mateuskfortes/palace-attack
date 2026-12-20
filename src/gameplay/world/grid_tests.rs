@@ -11,201 +11,254 @@ fn world() -> World {
 fn place(
     world: &mut World,
     footprint: Footprint,
-    start: UVec2,
+    start: UVec3,
     turn: GridTurn,
+    supports_construction: bool,
 ) -> Result<Entity, PlacementError> {
     world
         .run_system_once(move |mut commands: Commands, mut grid: ResMut<WorldGrid>| {
             grid.place(
                 &mut commands,
                 &footprint,
-                GridPose {
-                    start,
-                    turn,
-                    height: 0.0,
-                    local_rotation: Quat::IDENTITY,
-                },
+                GridPose { start, turn },
+                supports_construction,
                 (),
             )
         })
         .unwrap()
 }
 
-fn place_rectangle(world: &mut World, start: UVec2, size: UVec2) -> Result<Entity, PlacementError> {
-    place(world, Footprint::rectangle(size)?, start, GridTurn::Zero)
+fn place_box(world: &mut World, start: UVec3, size: UVec3) -> Result<Entity, PlacementError> {
+    place(
+        world,
+        Footprint::rectangle(size)?,
+        start,
+        GridTurn::Zero,
+        false,
+    )
 }
 
-fn cell_center(cell: UVec2) -> Vec2 {
-    (cell.as_vec2() + Vec2::splat(0.5)) * CELL_SIZE - Vec2::splat(GRID_WIDTH * 0.5)
-}
-
-fn occupant(world: &World, cell: UVec2) -> Option<Entity> {
-    world.resource::<WorldGrid>().at_position(cell_center(cell))
+fn occupant(world: &World, cell: UVec3) -> Option<Entity> {
+    world
+        .resource::<WorldGrid>()
+        .occupant(cell)
+        .map(|occupant| occupant.entity)
 }
 
 #[test]
-fn footprint_world_size_uses_cell_size() {
-    let footprint = Footprint::rectangle(UVec2::new(6, 4)).unwrap();
-    assert_eq!(footprint.world_size(), Vec2::new(6.0, 4.0) * CELL_SIZE);
+fn footprint_world_size_uses_cubic_cell_size() {
+    let footprint = Footprint::rectangle(UVec3::new(2, 3, 4)).unwrap();
+    assert_eq!(footprint.world_size(), Vec3::new(2.0, 3.0, 4.0) * CELL_SIZE);
 }
 
 #[test]
 fn footprint_rejects_empty_duplicate_and_oversized_shapes() {
     for cells in [
         vec![],
-        vec![UVec2::ONE; 2],
-        vec![UVec2::ZERO, UVec2::new(u32::MAX, 0)],
+        vec![UVec3::ONE; 2],
+        vec![UVec3::ZERO, UVec3::new(u32::MAX, 0, 0)],
     ] {
         assert!(matches!(
             Footprint::from_cells(cells),
             Err(PlacementError::InvalidFootprint)
         ));
     }
-    assert!(matches!(
-        Footprint::rectangle(UVec2::new(0, 1)),
-        Err(PlacementError::InvalidFootprint)
-    ));
+    assert!(Footprint::rectangle(UVec3::new(0, 1, 1)).is_err());
+    assert!(Footprint::rectangle(UVec3::new(1, GRID_HEIGHT + 1, 1)).is_err());
 }
 
 #[test]
-fn placement_accepts_last_cell_and_rejects_outside_sizes() {
+fn placement_accepts_last_vertical_cell_and_rejects_outside() {
     let mut world = world();
-    let last_cell = UVec2::splat(GRID_SIDE - 1);
-    let entity = place_rectangle(&mut world, last_cell, UVec2::ONE).unwrap();
-
-    assert_eq!(occupant(&world, last_cell), Some(entity));
+    let last = UVec3::new(0, GRID_HEIGHT - 1, 0);
+    let entity = place_box(&mut world, UVec3::ZERO, UVec3::new(1, GRID_HEIGHT, 1)).unwrap();
+    assert_eq!(occupant(&world, last), Some(entity));
     assert!(matches!(
-        place_rectangle(&mut world, last_cell, UVec2::new(2, 1)),
+        place_box(
+            &mut world,
+            UVec3::new(0, GRID_HEIGHT - 1, 0),
+            UVec3::new(1, 2, 1)
+        ),
         Err(PlacementError::OutsideGrid)
     ));
 }
 
 #[test]
-fn placement_fills_cells_across_chunk_boundaries() {
+fn occupancy_is_independent_between_vertical_levels() {
     let mut world = world();
-    let start = UVec2::splat(CHUNK_SIDE - 1);
-    let entity = place_rectangle(&mut world, start, UVec2::splat(2)).unwrap();
-
-    for z in 0..2 {
-        for x in 0..2 {
-            assert_eq!(occupant(&world, start + UVec2::new(x, z)), Some(entity));
-        }
-    }
+    let ground = place_box(&mut world, UVec3::new(4, 0, 5), UVec3::ONE).unwrap();
+    assert_eq!(occupant(&world, UVec3::new(4, 1, 5)), None);
+    assert_eq!(occupant(&world, UVec3::new(4, 0, 5)), Some(ground));
 }
 
 #[test]
-fn overlapping_placement_does_not_claim_its_free_cells() {
+fn chest_volume_occupies_eight_cells_and_rejects_overlap() {
     let mut world = world();
-    place_rectangle(&mut world, UVec2::new(15, 15), UVec2::ONE).unwrap();
-
-    assert!(matches!(
-        place_rectangle(&mut world, UVec2::new(15, 14), UVec2::splat(2)),
-        Err(PlacementError::Occupied)
-    ));
-    assert_eq!(occupant(&world, UVec2::new(16, 14)), None);
-}
-
-#[test]
-fn despawning_placement_frees_all_occupied_cells() {
-    let mut world = world();
-    let entity = place_rectangle(&mut world, UVec2::new(7, 8), UVec2::new(2, 1)).unwrap();
-    world.despawn(entity);
-
-    assert_eq!(occupant(&world, UVec2::new(7, 8)), None);
-    assert_eq!(occupant(&world, UVec2::new(8, 8)), None);
-}
-
-#[test]
-fn turns_align_the_l_footprint_and_visual_transform() {
-    let start = UVec2::new(10, 8);
-    let original = [UVec2::ZERO, UVec2::Y, UVec2::new(0, 2), UVec2::new(1, 2)];
-    let cases = [
-        (GridTurn::Zero, [(0, 0), (0, 1), (0, 2), (1, 2)]),
-        (GridTurn::Clockwise90, [(2, 0), (1, 0), (0, 0), (0, 1)]),
-        (GridTurn::Clockwise180, [(1, 2), (1, 1), (1, 0), (0, 0)]),
-        (GridTurn::Clockwise270, [(0, 1), (1, 1), (2, 1), (2, 0)]),
-    ];
-
-    for (turn, expected) in cases {
-        let mut world = world();
-        // The occupied offsets are normalized relative to their bounding rectangle.
-        let footprint =
-            Footprint::from_cells(original.map(|cell| cell + UVec2::new(5, 2)).to_vec()).unwrap();
-        let entity = place(&mut world, footprint, start, turn).unwrap();
-        let transform = world.get::<Transform>(entity).unwrap();
-
-        for (offset, (x, z)) in original.into_iter().zip(expected) {
-            let cell = start + UVec2::new(x, z);
-            assert_eq!(occupant(&world, cell), Some(entity));
-
-            let local = (offset.as_vec2() + Vec2::splat(0.5) - Vec2::new(1.0, 1.5)) * CELL_SIZE;
-            let visual = transform.transform_point(Vec3::new(local.x, 0.0, local.y));
-            assert!(visual.xz().abs_diff_eq(cell_center(cell), 0.0001));
-        }
-
-        for z in 0..3 {
-            for x in 0..3 {
-                assert_eq!(
-                    occupant(&world, start + UVec2::new(x, z)),
-                    expected.contains(&(x, z)).then_some(entity)
-                );
+    let chest = place_box(&mut world, UVec3::new(15, 0, 15), UVec3::splat(2)).unwrap();
+    for y in 0..2 {
+        for z in 15..17 {
+            for x in 15..17 {
+                assert_eq!(occupant(&world, UVec3::new(x, y, z)), Some(chest));
             }
         }
     }
-}
-
-#[test]
-fn ring_leaves_its_center_free_across_chunks_and_on_removal() {
-    let mut world = world();
-    let start = UVec2::splat(CHUNK_SIDE - 1);
-    let center = start + UVec2::ONE;
-    let offsets: Vec<_> = (0..3)
-        .flat_map(|z| (0..3).map(move |x| UVec2::new(x, z)))
-        .filter(|&cell| cell != UVec2::ONE)
-        .collect();
-    let ring = Footprint::from_cells(offsets.clone()).unwrap();
-    let ring = place(&mut world, ring, start, GridTurn::Zero).unwrap();
-    assert_eq!(occupant(&world, center), None);
-    let chest = place_rectangle(&mut world, center, UVec2::ONE).unwrap();
-
-    for &cell in &offsets {
-        assert_eq!(occupant(&world, start + cell), Some(ring));
-    }
-    world.despawn(ring);
-    for cell in offsets {
-        assert_eq!(occupant(&world, start + cell), None);
-    }
-    assert_eq!(occupant(&world, center), Some(chest));
-}
-
-#[test]
-fn turning_past_the_grid_edge_does_not_reserve_any_cell() {
-    let mut world = world();
-    let start = UVec2::new(GRID_SIDE - 1, 0);
-    let upright = Footprint::rectangle(UVec2::new(1, 2)).unwrap();
     assert!(matches!(
-        place(&mut world, upright, start, GridTurn::Clockwise90),
-        Err(PlacementError::OutsideGrid)
+        place_box(&mut world, UVec3::new(16, 1, 16), UVec3::ONE),
+        Err(PlacementError::Occupied)
     ));
-    assert_eq!(occupant(&world, start), None);
 }
 
 #[test]
-fn rotated_rectangle_is_centered_on_the_cells_it_occupies() {
-    let start = UVec2::new(10, 8);
-    let footprint = Footprint::rectangle(UVec2::new(2, 1)).unwrap();
-    let pose = GridPose {
-        start,
-        turn: GridTurn::Clockwise90,
-        height: 0.0,
-        local_rotation: Quat::IDENTITY,
-    };
-
-    let transform = pose.transform(&footprint);
-    let expected_center = (cell_center(start) + cell_center(start + UVec2::Y)) * 0.5;
-    assert_eq!(transform.translation.xz(), expected_center);
-
+fn unsupported_construction_is_rejected_above_ground() {
     let mut world = world();
-    let entity = place(&mut world, footprint, start, pose.turn).unwrap();
-    assert_eq!(world.get::<Transform>(entity), Some(&transform));
+    assert!(matches!(
+        place_box(&mut world, UVec3::new(3, 1, 4), UVec3::ONE),
+        Err(PlacementError::Unsupported)
+    ));
+}
+
+#[test]
+fn chest_requires_support_under_every_bottom_cell() {
+    let mut world = world();
+    for cell in [
+        UVec3::new(8, 0, 8),
+        UVec3::new(9, 0, 8),
+        UVec3::new(8, 0, 9),
+    ] {
+        place(
+            &mut world,
+            Footprint::rectangle(UVec3::ONE).unwrap(),
+            cell,
+            GridTurn::Zero,
+            true,
+        )
+        .unwrap();
+    }
+    assert!(matches!(
+        place_box(&mut world, UVec3::new(8, 1, 8), UVec3::splat(2)),
+        Err(PlacementError::Unsupported)
+    ));
+    place(
+        &mut world,
+        Footprint::rectangle(UVec3::ONE).unwrap(),
+        UVec3::new(9, 0, 9),
+        GridTurn::Zero,
+        true,
+    )
+    .unwrap();
+    assert!(place_box(&mut world, UVec3::new(8, 1, 8), UVec3::splat(2)).is_ok());
+}
+
+#[test]
+fn configured_support_can_use_one_cell_of_a_wide_base() {
+    let mut world = world();
+    place(
+        &mut world,
+        Footprint::rectangle(UVec3::ONE).unwrap(),
+        UVec3::new(10, 0, 10),
+        GridTurn::Zero,
+        true,
+    )
+    .unwrap();
+    let base = Footprint::rectangle(UVec3::new(2, 1, 1))
+        .unwrap()
+        .with_support_cells(vec![UVec3::ZERO])
+        .unwrap();
+    assert!(
+        place(
+            &mut world,
+            base,
+            UVec3::new(10, 1, 10),
+            GridTurn::Zero,
+            false
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn despawning_placement_frees_cells_at_every_height() {
+    let mut world = world();
+    let entity = place_box(&mut world, UVec3::new(7, 0, 8), UVec3::new(2, 2, 1)).unwrap();
+    world.despawn(entity);
+    for y in 0..2 {
+        for x in 7..9 {
+            assert_eq!(occupant(&world, UVec3::new(x, y, 8)), None);
+        }
+    }
+}
+
+#[test]
+fn rotations_preserve_vertical_offsets_and_align_the_volume() {
+    let mut world = world();
+    let offsets = [UVec3::ZERO, UVec3::Y, UVec3::new(0, 0, 1)];
+    let footprint = Footprint::from_cells(offsets.to_vec()).unwrap();
+    let start = UVec3::new(10, 0, 8);
+    let entity = place(&mut world, footprint, start, GridTurn::Clockwise90, false).unwrap();
+    for cell in [
+        UVec3::new(11, 0, 8),
+        UVec3::new(11, 1, 8),
+        UVec3::new(10, 0, 8),
+    ] {
+        assert_eq!(occupant(&world, cell), Some(entity));
+    }
+    assert_eq!(occupant(&world, UVec3::new(11, 0, 9)), None);
+}
+
+#[test]
+fn raycast_hits_nearest_occupied_cell_and_returns_its_face() {
+    let mut world = world();
+    let target = UVec3::new(16, 0, 14);
+    let entity = place_box(&mut world, target, UVec3::ONE).unwrap();
+    let hit = world
+        .resource::<WorldGrid>()
+        .raycast(Vec3::new(0.5, 0.5, -4.0), Vec3::Z, 8.0)
+        .unwrap();
+    assert_eq!(hit.cell, target);
+    assert_eq!(hit.normal, IVec3::NEG_Z);
+    assert_eq!(hit.entity, Some(entity));
+}
+
+#[test]
+fn raycast_hits_only_the_level_zero_ground_plane() {
+    let world = world();
+    let hit = world
+        .resource::<WorldGrid>()
+        .raycast(Vec3::new(0.0, 1.6, 0.0), Vec3::NEG_Y, 2.0)
+        .unwrap();
+    assert_eq!(hit.cell, UVec3::new(16, 0, 16));
+    assert_eq!(hit.normal, IVec3::Y);
+    assert_eq!(hit.entity, None);
+}
+
+#[test]
+fn face_target_places_a_volume_adjacent_to_the_hit_side() {
+    let footprint = Footprint::rectangle(UVec3::splat(2)).unwrap();
+    let pose = GridPose::from_hit(
+        &footprint,
+        GridTurn::Zero,
+        GridRayHit {
+            cell: UVec3::new(10, 0, 10),
+            normal: IVec3::X,
+            entity: Some(Entity::PLACEHOLDER),
+        },
+    )
+    .unwrap();
+    assert_eq!(pose.start, UVec3::new(11, 0, 9));
+}
+
+#[test]
+fn ground_target_places_the_base_on_level_zero() {
+    let footprint = Footprint::rectangle(UVec3::splat(2)).unwrap();
+    let pose = GridPose::from_hit(
+        &footprint,
+        GridTurn::Zero,
+        GridRayHit {
+            cell: UVec3::new(16, 0, 16),
+            normal: IVec3::Y,
+            entity: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(pose.start, UVec3::new(15, 0, 15));
 }

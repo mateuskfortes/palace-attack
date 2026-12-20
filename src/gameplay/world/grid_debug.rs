@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use super::{
     chunks::CHUNK_SIDE,
-    grid::{CELL_SIZE, GRID_SIDE, GRID_WIDTH},
+    grid::{CELL_SIZE, GRID_SIDE, GRID_WIDTH, GridDebugLayer, GridPlacement},
 };
 
 #[derive(Resource, Default)]
@@ -28,12 +28,18 @@ pub(super) fn configure(mut config: ResMut<GizmoConfigStore>) {
     gizmos.depth_bias = -0.01;
 }
 
-pub(super) fn draw(mut gizmos: Gizmos, debug: Res<GridDebug>) {
+pub(super) fn draw(
+    mut gizmos: Gizmos,
+    debug: Res<GridDebug>,
+    layer: Res<GridDebugLayer>,
+    placements: Query<&GridPlacement>,
+) {
     if !debug.0 {
         return;
     }
 
     let half = GRID_WIDTH * 0.5;
+    let height = layer.0 as f32 * CELL_SIZE + 0.025;
     let cell_color = Color::srgb(1.0, 0.92, 0.68);
     let chunk_color = Color::srgb(0.15, 0.95, 1.0);
 
@@ -45,14 +51,28 @@ pub(super) fn draw(mut gizmos: Gizmos, debug: Res<GridDebug>) {
             cell_color
         };
         gizmos.line(
-            Vec3::new(offset, 0.025, -half),
-            Vec3::new(offset, 0.025, half),
+            Vec3::new(offset, height, -half),
+            Vec3::new(offset, height, half),
             color,
         );
         gizmos.line(
-            Vec3::new(-half, 0.025, offset),
-            Vec3::new(half, 0.025, offset),
+            Vec3::new(-half, height, offset),
+            Vec3::new(half, height, offset),
             color,
         );
+    }
+
+    for placement in &placements {
+        for cell in placement.occupied_cells() {
+            let center = Vec3::new(
+                (cell.x as f32 + 0.5) * CELL_SIZE - half,
+                (cell.y as f32 + 0.5) * CELL_SIZE,
+                (cell.z as f32 + 0.5) * CELL_SIZE - half,
+            );
+            gizmos.cube(
+                Transform::from_translation(center).with_scale(Vec3::splat(0.94)),
+                Color::srgb(0.30, 0.80, 0.95),
+            );
+        }
     }
 }

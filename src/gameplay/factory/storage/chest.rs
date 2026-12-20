@@ -1,10 +1,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    gameplay::{
-        player::{LocalSession, ground_aim},
-        world::grid::WorldGrid,
-    },
+    gameplay::{player::LocalSession, world::grid::WorldGrid},
     screens::{InGameOverlay, Screen},
 };
 
@@ -67,12 +64,12 @@ fn interact_with_chest(
     let Ok([body, camera]) = transforms.get_many([local.player, local.camera]) else {
         return;
     };
-    let (origin, facing) = ground_aim(body, camera);
-    let chest = (1..=5).find_map(|step| {
-        let target = origin + facing * (step as f32 * 0.5);
-        grid.at_position(target)
-            .filter(|entity| chests.contains(*entity))
-    });
+    let origin = body.transform_point(camera.translation);
+    let direction = body.rotation * camera.rotation * Vec3::NEG_Z;
+    let chest = grid
+        .raycast(origin, direction, 2.5)
+        .and_then(|hit| hit.entity)
+        .filter(|entity| chests.contains(*entity));
     if let Some(entity) = chest {
         open_chest.0 = Some(ChestAccess {
             player: local.player,

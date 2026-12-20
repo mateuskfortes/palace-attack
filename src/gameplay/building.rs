@@ -18,6 +18,12 @@ pub(crate) enum BuildKind {
 }
 
 impl BuildKind {
+    pub(crate) fn supports_construction(self) -> bool {
+        match self {
+            Self::Conveyor | Self::Chest | Self::Collector => false,
+        }
+    }
+
     pub(crate) fn previous(self) -> Self {
         match self {
             Self::Conveyor => Self::Collector,

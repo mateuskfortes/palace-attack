@@ -1,9 +1,6 @@
 use bevy::prelude::*;
 
-use crate::gameplay::world::{
-    WalkableSurface,
-    grid::{GRID_WIDTH, GridPlacement, WorldGrid},
-};
+use crate::gameplay::world::{WalkableSurface, grid::GRID_WIDTH};
 
 use super::input::LocalInput;
 
@@ -21,9 +18,7 @@ pub(super) struct VerticalMotion {
 
 pub(super) fn walk(
     time: Res<Time>,
-    grid: Res<WorldGrid>,
-    fixed_surfaces: Query<(&WalkableSurface, &GlobalTransform), Without<GridPlacement>>,
-    grid_surfaces: Query<(&WalkableSurface, &GlobalTransform), With<GridPlacement>>,
+    fixed_surfaces: Query<(&WalkableSurface, &GlobalTransform)>,
     mut players: Query<(&LocalInput, &mut Transform, &mut VerticalMotion)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -46,12 +41,8 @@ pub(super) fn walk(
         } else {
             0.001
         };
-        let construction = grid
-            .at_position(feet.xz())
-            .and_then(|entity| grid_surfaces.get(entity).ok());
         let ground = fixed_surfaces
             .iter()
-            .chain(construction)
             .filter_map(|(surface, transform)| surface.height_at(transform, feet.x, feet.z))
             .filter(|height| *height <= feet.y + reach)
             .max_by(f32::total_cmp);

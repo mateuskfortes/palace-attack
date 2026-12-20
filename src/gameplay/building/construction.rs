@@ -6,7 +6,10 @@ use crate::gameplay::{
         logistics::belts::{ConveyorBelt, MODEL_PATH},
         storage::chest,
     },
-    world::{grid::WorldGrid, spawning::BuildArea},
+    world::{
+        grid::{GridRayHit, WorldGrid},
+        spawning::BuildArea,
+    },
 };
 
 use super::{BuildKind, placement::selected_placement};
@@ -14,7 +17,7 @@ use super::{BuildKind, placement::selected_placement};
 #[derive(Event)]
 pub(crate) struct PlaceBuilding {
     pub(crate) builder: Entity,
-    pub(crate) target: Vec2,
+    pub(crate) target: GridRayHit,
     pub(crate) kind: BuildKind,
     pub(crate) quarter_turns: u8,
 }
@@ -47,6 +50,7 @@ pub(super) fn place_building(
         &mut commands,
         footprint,
         pose,
+        request.kind.supports_construction(),
         (ChildOf(area.0), Name::new(name)),
     ) else {
         return;
