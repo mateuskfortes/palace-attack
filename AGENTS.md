@@ -134,7 +134,7 @@ tests/
 - Agrupe assets por tipo e dados de jogo por domínio em `assets/data/`.
 - Guarde arquivos-fonte editáveis do Blender em `assets/models/blender/` e modelos exportados para o jogo em `assets/models/final/`; use nomes descritivos em `snake_case` e caminhos do Bevy relativos a `assets/`.
 - Siga o versionamento semântico documentado em `docs/technical/versioning.md`; mantenha `Cargo.toml` como única fonte da versão do jogo.
-- Registre construções pelo retângulo que ocupam na grade XZ. Cada célula mede metade da altura de referência do jogador, e cada chunk tem 16 × 16 células. O chão e as superfícies fixas ficam fora do índice de construções.
+- Registre construções pelo retângulo de células que ocupam na grade XZ. Cada célula mede 1 m; cada chunk agrupa 16 × 16 células. A grade atual mede 32 × 32 células, divididas em 2 × 2 chunks. O chão e as superfícies fixas ficam fora do índice de construções.
 - Teste regras determinísticas de fábrica e combate sem depender da renderização. Coloque testes de integração em `tests/` e testes menores junto do módulo correspondente.
 - Comece com um pacote Cargo. Só introduza um workspace ou crates separados quando houver uma fronteira concreta de compilação ou dependência.
 - Não adicione dependências, formatos de dados ou infraestrutura de build sem uma necessidade definida pelo jogo.
