@@ -1,3 +1,5 @@
+mod raycast;
+
 use std::{collections::HashMap, f32::consts::FRAC_PI_2, sync::Arc};
 
 use bevy::{
@@ -20,6 +22,7 @@ pub(crate) struct Footprint {
     size: UVec3,
     cells: Box<[UVec3]>,
     support_cells: Box<[UVec3]>,
+    aim_top_fraction: f32,
 }
 
 impl Footprint {
@@ -45,6 +48,7 @@ impl Footprint {
             size,
             cells: cells.into_boxed_slice(),
             support_cells: support_cells.into_boxed_slice(),
+            aim_top_fraction: 1.0,
         })
     }
 
@@ -85,6 +89,7 @@ impl Footprint {
             size,
             cells: cells.into_boxed_slice(),
             support_cells: support_cells.into_boxed_slice(),
+            aim_top_fraction: 1.0,
         })
     }
 
@@ -103,6 +108,12 @@ impl Footprint {
         }
         self.support_cells = support_cells.into_boxed_slice();
         Ok(self)
+    }
+
+    pub(crate) fn with_aim_top_fraction(mut self, fraction: f32) -> Self {
+        assert!(fraction > 0.0 && fraction <= 1.0);
+        self.aim_top_fraction = fraction;
+        self
     }
 
     pub(crate) fn size(&self) -> UVec3 {
@@ -212,6 +223,7 @@ pub(crate) enum PlacementError {
 #[derive(Clone, Copy)]
 pub(super) struct GridCell {
     entity: Entity,
+    aim_top_fraction: f32,
     supports_construction: bool,
 }
 
@@ -274,110 +286,16 @@ impl WorldGrid {
                 Some(GridCell {
                     entity,
                     supports_construction,
+                    aim_top_fraction: if cell.y - pose.start.y + 1 == footprint.size.y {
+                        footprint.aim_top_fraction
+                    } else {
+                        1.0
+                    },
                 });
             debug_assert_eq!(self.occupant(cell).map(|cell| cell.entity), Some(entity));
         }
 
         Ok(entity)
-    }
-
-    pub(crate) fn raycast(
-        &self,
-        origin: Vec3,
-        direction: Vec3,
-        max_distance: f32,
-    ) -> Option<GridRayHit> {
-        let direction = direction.normalize_or_zero();
-        if direction == Vec3::ZERO || max_distance <= 0.0 || !max_distance.is_finite() {
-            return None;
-        }
-
-        let local_origin = origin + Vec3::new(GRID_WIDTH * 0.5, 0.0, GRID_WIDTH * 0.5);
-        let mut coordinates = [local_origin.x, local_origin.y, local_origin.z];
-        let directions = [direction.x, direction.y, direction.z];
-        let limits = [GRID_SIDE as i32, GRID_HEIGHT as i32, GRID_SIDE as i32];
-        let mut cell = [
-            coordinates[0].floor() as i32,
-            coordinates[1].floor() as i32,
-            coordinates[2].floor() as i32,
-        ];
-        if (0..3).any(|axis| cell[axis] < 0 || cell[axis] >= limits[axis]) {
-            return None;
-        }
-        let mut step = [0_i32; 3];
-        let mut delta = [f32::INFINITY; 3];
-        let mut next = [f32::INFINITY; 3];
-        for axis in 0..3 {
-            if directions[axis] == 0.0 {
-                continue;
-            }
-            step[axis] = directions[axis].signum() as i32;
-            delta[axis] = directions[axis].abs().recip();
-            let boundary = if step[axis] > 0 {
-                cell[axis] as f32 + 1.0
-            } else {
-                cell[axis] as f32
-            };
-            next[axis] = (boundary - coordinates[axis]) / directions[axis];
-        }
-
-        for _ in 0..(max_distance.ceil() as usize * 3 + 4) {
-            let axis = if next[0] <= next[1] && next[0] <= next[2] {
-                0
-            } else if next[1] <= next[2] {
-                1
-            } else {
-                2
-            };
-            let distance = next[axis];
-            if distance > max_distance {
-                return self.ground_hit(origin, direction, max_distance);
-            }
-            cell[axis] += step[axis];
-            next[axis] += delta[axis];
-            let mut normal = IVec3::ZERO;
-            normal[axis] = -step[axis];
-
-            if axis == 1 && cell[1] < 0 {
-                return self.ground_hit(origin, direction, max_distance);
-            }
-            if (0..3).any(|index| cell[index] < 0 || cell[index] >= limits[index]) {
-                return self.ground_hit(origin, direction, max_distance);
-            }
-            let cell_position = UVec3::new(cell[0] as u32, cell[1] as u32, cell[2] as u32);
-            if let Some(occupant) = self.occupant(cell_position) {
-                return Some(GridRayHit {
-                    cell: cell_position,
-                    normal,
-                    entity: Some(occupant.entity),
-                });
-            }
-            coordinates[axis] += directions[axis] * distance;
-        }
-        None
-    }
-
-    fn ground_hit(&self, origin: Vec3, direction: Vec3, max_distance: f32) -> Option<GridRayHit> {
-        if direction.y >= 0.0 {
-            return None;
-        }
-        let distance = -origin.y / direction.y;
-        if !(0.0..=max_distance).contains(&distance) {
-            return None;
-        }
-        Self::floor_target((origin + direction * distance).xz())
-    }
-
-    pub(crate) fn floor_target(position: Vec2) -> Option<GridRayHit> {
-        let cell = ((position + Vec2::splat(GRID_WIDTH * 0.5)) / CELL_SIZE).floor();
-        if !cell.cmpge(Vec2::ZERO).all() || !cell.cmplt(Vec2::splat(GRID_SIDE as f32)).all() {
-            return None;
-        }
-        Some(GridRayHit {
-            cell: UVec3::new(cell.x as u32, 0, cell.y as u32),
-            normal: IVec3::Y,
-            entity: None,
-        })
     }
 
     fn cells_for(

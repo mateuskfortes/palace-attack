@@ -2,7 +2,10 @@ use std::sync::LazyLock;
 
 use bevy::prelude::*;
 
-use crate::gameplay::world::grid::{Footprint, GridPose, GridRayHit, GridTurn, WorldGrid};
+use crate::gameplay::{
+    factory::logistics::belts::MODEL_HEIGHT,
+    world::grid::{CELL_SIZE, Footprint, GridPose, GridRayHit, GridTurn, WorldGrid},
+};
 
 use super::BuildKind;
 
@@ -30,6 +33,11 @@ pub(crate) fn target_from_aim(
 
 static SINGLE_CELL: LazyLock<Footprint> =
     LazyLock::new(|| Footprint::rectangle(UVec3::ONE).expect("a peça de uma célula cabe na grade"));
+static CONVEYOR: LazyLock<Footprint> = LazyLock::new(|| {
+    Footprint::rectangle(UVec3::ONE)
+        .expect("a esteira cabe em uma célula")
+        .with_aim_top_fraction(MODEL_HEIGHT / CELL_SIZE)
+});
 static CHEST: LazyLock<Footprint> = LazyLock::new(|| {
     Footprint::rectangle(UVec3::splat(2))
         .expect("o baú de 2 × 2 × 2 cabe na grade")
@@ -43,8 +51,8 @@ pub(crate) fn selected_placement(
     hit: GridRayHit,
 ) -> Option<(&'static Footprint, GridPose)> {
     let footprint = match kind {
-        BuildKind::Conveyor | BuildKind::Collector => &*SINGLE_CELL,
-        BuildKind::WoodCube => &*SINGLE_CELL,
+        BuildKind::Conveyor => &*CONVEYOR,
+        BuildKind::Collector | BuildKind::WoodCube => &*SINGLE_CELL,
         BuildKind::Chest => &*CHEST,
     };
     let turn = match quarter_turns {
@@ -98,6 +106,49 @@ mod tests {
         let (footprint, pose) = selected_placement(BuildKind::WoodCube, 0, hit).unwrap();
         assert_eq!(pose.start, UVec3::new(16, 2, 8));
         assert!(grid.can_place(footprint, pose));
+    }
+
+    #[test]
+    fn aiming_at_the_visible_belt_top_previews_the_cell_above() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<WorldGrid>();
+        let cell = UVec3::new(16, 0, 15);
+        let belt = world
+            .run_system_once(move |mut commands: Commands, mut grid: ResMut<WorldGrid>| {
+                grid.place(
+                    &mut commands,
+                    &CONVEYOR,
+                    GridPose {
+                        start: cell,
+                        turn: GridTurn::Zero,
+                    },
+                    false,
+                    (),
+                )
+                .unwrap()
+            })
+            .unwrap();
+        let grid = world.resource::<WorldGrid>();
+        let origin = Vec3::new(0.5, 1.65, 1.7);
+        let top = Vec3::new(0.5, MODEL_HEIGHT, -0.5);
+
+        let hit = target_from_aim(grid, origin, top - origin).unwrap();
+        assert_eq!(hit.entity, Some(belt));
+        assert_eq!(hit.normal, IVec3::Y);
+        let (footprint, pose) = selected_placement(BuildKind::WoodCube, 0, hit).unwrap();
+        assert_eq!(pose.start, cell + UVec3::Y);
+        assert!(!grid.can_place(footprint, pose));
+
+        assert!(
+            grid.raycast(Vec3::new(0.5, 0.6, 1.7), Vec3::NEG_Z, 5.0)
+                .is_none()
+        );
+        let side = grid
+            .raycast(Vec3::new(0.5, 0.25, 1.7), Vec3::NEG_Z, 5.0)
+            .unwrap();
+        assert_eq!(side.normal, IVec3::Z);
     }
 
     #[test]
