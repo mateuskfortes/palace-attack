@@ -7,6 +7,7 @@ use bevy::{
 };
 
 use crate::gameplay::factory::logistics::belts::{ConveyorBelt, MODEL_PATH};
+use crate::screens::loading::WarmupConveyor;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(start_conveyor_animation)
@@ -38,7 +39,7 @@ fn prepare_conveyor_animation(
 
 fn start_conveyor_animation(
     ready: On<WorldInstanceReady>,
-    belts: Query<(), With<ConveyorBelt>>,
+    belts: Query<(), Or<(With<ConveyorBelt>, With<WarmupConveyor>)>>,
     children: Query<&Children>,
     mut players: Query<(Entity, &mut AnimationPlayer)>,
     animation: Res<ConveyorAnimation>,

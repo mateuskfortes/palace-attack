@@ -33,7 +33,7 @@ fn spawn_main_menu(mut commands: Commands, asset_server: Res<AssetServer>) {
                 TabIndex(0),
                 observe(
                     |_: On<Activate>, mut next_screen: ResMut<NextState<Screen>>| {
-                        next_screen.set(Screen::InGame);
+                        next_screen.set(Screen::Loading);
                     },
                 ),
             ));

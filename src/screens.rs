@@ -1,6 +1,7 @@
 mod controller_navigation;
 pub(crate) use controller_navigation::MenuActivation;
 mod in_game;
+mod loading;
 mod main_menu;
 mod menu_button;
 mod menu_layout;
@@ -16,6 +17,7 @@ pub(crate) enum Screen {
     #[default]
     MainMenu,
     Settings,
+    Loading,
     InGame,
 }
 
@@ -23,7 +25,6 @@ pub(crate) enum Screen {
 pub(crate) enum InGameOverlay {
     #[default]
     Playing,
-    Loading,
     Inventory,
     ChestInventory,
     Settings,
@@ -54,6 +55,7 @@ impl Plugin for ScreensPlugin {
                 settings::SettingsPlugin,
                 pause_menu::PauseMenuPlugin,
                 in_game::InGamePlugin,
+                loading::LoadingPlugin,
             ));
     }
 }

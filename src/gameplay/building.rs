@@ -3,7 +3,7 @@ pub(crate) mod placement;
 
 use bevy::prelude::*;
 
-pub(crate) use construction::PlaceBuilding;
+pub(crate) use construction::{BuildingModels, PlaceBuilding};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, construction::load_building_models)

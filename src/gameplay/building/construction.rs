@@ -19,12 +19,24 @@ use crate::gameplay::{
 use super::{BuildKind, placement::selected_placement};
 
 #[derive(Resource)]
-pub(super) struct BuildingModels {
+pub(crate) struct BuildingModels {
     conveyor: Handle<WorldAsset>,
     chest: Handle<WorldAsset>,
     collector: Handle<WorldAsset>,
     wood_cube_mesh: Handle<Mesh>,
     wood_cube_material: Handle<StandardMaterial>,
+}
+
+impl BuildingModels {
+    pub(crate) fn scenes_for_warmup(
+        &self,
+    ) -> impl IntoIterator<Item = (BuildKind, Handle<WorldAsset>)> {
+        [
+            (BuildKind::Conveyor, self.conveyor.clone()),
+            (BuildKind::Chest, self.chest.clone()),
+            (BuildKind::Collector, self.collector.clone()),
+        ]
+    }
 }
 
 pub(super) fn load_building_models(
