@@ -6,17 +6,25 @@ use crate::gameplay::world::grid::{Footprint, GridPose, GridRayHit, GridTurn, Wo
 
 use super::BuildKind;
 
-const BUILD_REACH: f32 = 2.0;
+const BUILD_REACH: f32 = 8.0;
+// Give controller and mouse aim about five degrees of tolerance around the horizon.
+const LEVEL_AIM_Y: f32 = 0.087;
 
 pub(crate) fn target_from_aim(
     grid: &WorldGrid,
     origin: Vec3,
     direction: Vec3,
 ) -> Option<GridRayHit> {
-    grid.raycast(origin, direction, BUILD_REACH).or_else(|| {
-        // Keep ground placement usable when the camera points above the floor.
-        let forward = direction.xz().normalize_or_zero();
-        WorldGrid::floor_target(origin.xz() + forward * BUILD_REACH)
+    let direction = direction.normalize_or_zero();
+    let direct_hit = grid.raycast(origin, direction, BUILD_REACH);
+    if direction.y.abs() > LEVEL_AIM_Y || direction == Vec3::ZERO {
+        return direct_hit;
+    }
+
+    direct_hit.filter(|hit| hit.entity.is_some()).or_else(|| {
+        let endpoint = origin + direction * BUILD_REACH;
+        grid.raycast(endpoint, Vec3::NEG_Y, endpoint.y)
+            .filter(|hit| hit.entity.is_some())
     })
 }
 
@@ -53,11 +61,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn level_camera_aim_can_place_every_building_on_the_floor() {
+    fn level_aim_targets_top_of_stack_at_maximum_reach() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<WorldGrid>();
+        let origin = Vec3::new(0.5, 3.65, 0.5);
+        assert!(target_from_aim(world.resource::<WorldGrid>(), origin, Vec3::NEG_Z).is_none());
+
+        let top = world
+            .run_system_once(|mut commands: Commands, mut grid: ResMut<WorldGrid>| {
+                let footprint = Footprint::rectangle(UVec3::ONE).unwrap();
+                let mut place_cube = |start| {
+                    grid.place(
+                        &mut commands,
+                        &footprint,
+                        GridPose {
+                            start,
+                            turn: GridTurn::Zero,
+                        },
+                        true,
+                        (),
+                    )
+                    .unwrap()
+                };
+                place_cube(UVec3::new(16, 0, 14));
+                place_cube(UVec3::new(16, 0, 8));
+                place_cube(UVec3::new(16, 1, 8))
+            })
+            .unwrap();
+
+        let grid = world.resource::<WorldGrid>();
+        let hit = target_from_aim(grid, origin, Vec3::NEG_Z).unwrap();
+        assert_eq!(hit.entity, Some(top));
+        assert_eq!(hit.normal, IVec3::Y);
+        let (footprint, pose) = selected_placement(BuildKind::WoodCube, 0, hit).unwrap();
+        assert_eq!(pose.start, UVec3::new(16, 2, 8));
+        assert!(grid.can_place(footprint, pose));
+    }
+
+    #[test]
+    fn aim_down_still_places_buildings_on_the_floor() {
         let grid = WorldGrid::default();
         let origin = Vec3::new(0.5, 1.65, 0.5);
-        let hit = target_from_aim(&grid, origin, Vec3::NEG_Z).unwrap();
-        assert_eq!(hit.cell, UVec3::new(16, 0, 14));
+        let hit = target_from_aim(&grid, origin, Vec3::NEG_Y).unwrap();
+        assert_eq!(hit.cell, UVec3::new(16, 0, 16));
 
         for kind in [
             BuildKind::Conveyor,
@@ -68,8 +116,5 @@ mod tests {
             let (footprint, pose) = selected_placement(kind, 0, hit).unwrap();
             assert!(grid.can_place(footprint, pose));
         }
-
-        let hit = target_from_aim(&grid, origin, Vec3::NEG_Y).unwrap();
-        assert_eq!(hit.cell, UVec3::new(16, 0, 16));
     }
 }
