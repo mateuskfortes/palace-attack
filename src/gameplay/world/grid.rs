@@ -9,6 +9,8 @@ use bevy::{
 
 use super::chunks::{CHUNK_HEIGHT, CHUNK_SIDE, CHUNK_VOLUME, Chunk, address};
 
+use super::terrain::Terrain;
+
 pub(crate) const CELL_SIZE: f32 = 1.0;
 pub(crate) const GRID_HEIGHT: u32 = CHUNK_HEIGHT;
 pub(super) const GRID_SIDE: u32 = 2 * CHUNK_SIDE;
@@ -251,9 +253,14 @@ pub(crate) struct GridRayHit {
 #[derive(Resource, Default)]
 pub(crate) struct WorldGrid {
     chunks: HashMap<UVec2, Chunk>,
+    pub(super) terrain: Option<Terrain>,
 }
 
 impl WorldGrid {
+    pub(in crate::gameplay) fn terrain_height(&self, position: Vec2) -> Option<f32> {
+        self.terrain.as_ref()?.height_at(position)
+    }
+
     pub(crate) fn can_place(&self, footprint: &Footprint, pose: GridPose) -> bool {
         self.cells_for(footprint, pose).is_ok()
     }
@@ -319,17 +326,34 @@ impl WorldGrid {
             .iter()
             .map(|&offset| pose.start + pose.turn.cell(offset, footprint.size))
             .collect();
-        if cells.iter().any(|&cell| self.occupant(cell).is_some()) {
+        if cells.iter().any(|&cell| {
+            self.occupant(cell).is_some()
+                || self.terrain.as_ref().is_some_and(|terrain| {
+                    let base = cell.y as f32 * CELL_SIZE;
+                    terrain
+                        .corners(cell.xz())
+                        .into_iter()
+                        .any(|height| height > base)
+                })
+        }) {
             return Err(PlacementError::Occupied);
         }
         for &support in footprint.support_cells.iter() {
             let cell = pose.start + pose.turn.cell(support, footprint.size);
-            if cell.y == 0 {
+            let on_terrain = self.terrain.as_ref().map_or(cell.y == 0, |terrain| {
+                let base = cell.y as f32 * CELL_SIZE;
+                terrain
+                    .corners(cell.xz())
+                    .into_iter()
+                    .all(|height| height == base)
+            });
+            if on_terrain {
                 continue;
             }
-            if !self
-                .occupant(cell - UVec3::Y)
-                .is_some_and(|occupant| occupant.supports_construction)
+            if cell.y == 0
+                || !self
+                    .occupant(cell - UVec3::Y)
+                    .is_some_and(|occupant| occupant.supports_construction)
             {
                 return Err(PlacementError::Unsupported);
             }

@@ -63,6 +63,20 @@ impl WorldGrid {
                 }
             }
 
+            if let Some(height) = self.terrain.as_ref().and_then(|terrain| {
+                terrain.ray_height(cell.as_uvec3().xz(), origin, direction, entry, limit)
+            }) {
+                return Some(GridRayHit {
+                    cell: UVec3::new(
+                        cell.x as u32,
+                        (height / CELL_SIZE).ceil() as u32,
+                        cell.z as u32,
+                    ),
+                    normal: IVec3::Y,
+                    entity: None,
+                });
+            }
+
             entry = next[axis];
             if entry > max_distance {
                 break;
@@ -73,6 +87,9 @@ impl WorldGrid {
             normal[axis] = -step[axis];
         }
 
+        if self.terrain.is_some() {
+            return None;
+        }
         self.ground_hit(origin, direction, max_distance)
     }
 

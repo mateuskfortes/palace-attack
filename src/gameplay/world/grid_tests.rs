@@ -262,3 +262,54 @@ fn ground_target_places_the_base_on_level_zero() {
     .unwrap();
     assert_eq!(pose.start, UVec3::new(15, 0, 15));
 }
+
+#[test]
+fn terrain_allows_placement_on_the_plateau_but_rejects_the_slope() {
+    let mut world = world();
+    world.resource_mut::<WorldGrid>().terrain = Some(Terrain::test_hill());
+
+    let plateau = Vec3::new(0.5, 3.0, -9.5);
+    let hit = world
+        .resource::<WorldGrid>()
+        .raycast(plateau, Vec3::NEG_Y, 4.0)
+        .unwrap();
+    assert_eq!(hit.cell, UVec3::new(16, 2, 6));
+    assert_eq!(hit.entity, None);
+    assert!(place_box(&mut world, hit.cell, UVec3::ONE).is_ok());
+
+    let slope = Vec3::new(0.5, 4.0, -4.5);
+    let hit = world
+        .resource::<WorldGrid>()
+        .raycast(slope, Vec3::NEG_Y, 4.0)
+        .unwrap();
+    assert_eq!(hit.cell, UVec3::new(16, 2, 11));
+    assert_eq!(
+        place_box(&mut world, hit.cell, UVec3::ONE),
+        Err(PlacementError::Unsupported)
+    );
+    assert_eq!(
+        place_box(&mut world, hit.cell - UVec3::Y, UVec3::ONE),
+        Err(PlacementError::Occupied)
+    );
+}
+
+#[test]
+fn horizontal_ray_hits_the_slope_and_still_selects_an_unobstructed_construction() {
+    let mut world = world();
+    world.resource_mut::<WorldGrid>().terrain = Some(Terrain::test_hill());
+    let target = UVec3::new(16, 0, 16);
+    let entity = place_box(&mut world, target, UVec3::ONE).unwrap();
+
+    let hit = world
+        .resource::<WorldGrid>()
+        .raycast(Vec3::new(0.5, 0.75, -1.0), Vec3::NEG_Z, 8.0)
+        .unwrap();
+    assert_eq!(hit.entity, None);
+    assert_eq!(hit.cell, UVec3::new(16, 1, 13));
+
+    let hit = world
+        .resource::<WorldGrid>()
+        .raycast(Vec3::new(0.5, 0.75, -1.0), Vec3::Z, 8.0)
+        .unwrap();
+    assert_eq!(hit.entity, Some(entity));
+}

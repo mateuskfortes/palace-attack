@@ -24,6 +24,17 @@ fn add_surface(world: &mut World, height: f32, size: f32) {
     ));
 }
 
+fn add_ramp(world: &mut World, slope: f32) {
+    world.spawn((
+        WalkableSurface {
+            size: Vec2::splat(32.0),
+        },
+        GlobalTransform::from(Transform::from_rotation(Quat::from_rotation_x(
+            slope.atan(),
+        ))),
+    ));
+}
+
 fn add_player(world: &mut World, y: f32, vertical: VerticalMotion, jump: bool) -> Entity {
     world
         .spawn((
@@ -111,4 +122,34 @@ fn grounded_player_steps_onto_a_low_surface() {
 
     assert_eq!(world.get::<Transform>(player).unwrap().translation.y, 0.2);
     assert!(world.get::<VerticalMotion>(player).unwrap().grounded);
+}
+
+#[test]
+fn jumping_player_lands_on_rising_terrain_between_frames() {
+    let mut world = world();
+    add_ramp(&mut world, 0.7);
+    let player = world
+        .spawn((
+            LocalInput {
+                movement: Vec2::Y,
+                jump: true,
+                ..default()
+            },
+            Transform::default(),
+            VerticalMotion {
+                grounded: true,
+                ..default()
+            },
+        ))
+        .id();
+
+    for _ in 0..20 {
+        world.get_mut::<LocalInput>(player).unwrap().jump = false;
+        step(&mut world);
+    }
+
+    let body = world.get::<Transform>(player).unwrap();
+    let ground = -body.translation.z * 0.7;
+    assert!(world.get::<VerticalMotion>(player).unwrap().grounded);
+    assert!((body.translation.y - ground).abs() < 0.001);
 }

@@ -24,10 +24,11 @@ pub(crate) fn target_from_aim(
         return direct_hit;
     }
 
-    direct_hit.filter(|hit| hit.entity.is_some()).or_else(|| {
+    let is_raised = |hit: &GridRayHit| hit.entity.is_some() || hit.cell.y > 0;
+    direct_hit.filter(is_raised).or_else(|| {
         let endpoint = origin + direction * BUILD_REACH;
         grid.raycast(endpoint, Vec3::NEG_Y, endpoint.y)
-            .filter(|hit| hit.entity.is_some())
+            .filter(is_raised)
     })
 }
 

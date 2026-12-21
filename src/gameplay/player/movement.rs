@@ -1,6 +1,9 @@
 use bevy::prelude::*;
 
-use crate::gameplay::world::{WalkableSurface, grid::GRID_WIDTH};
+use crate::gameplay::world::{
+    WalkableSurface,
+    grid::{GRID_WIDTH, WorldGrid},
+};
 
 use super::input::LocalInput;
 
@@ -18,6 +21,7 @@ pub(super) struct VerticalMotion {
 
 pub(super) fn walk(
     time: Res<Time>,
+    grid: Res<WorldGrid>,
     fixed_surfaces: Query<(&WalkableSurface, &GlobalTransform)>,
     mut players: Query<(&LocalInput, &mut Transform, &mut VerticalMotion)>,
 ) {
@@ -41,17 +45,23 @@ pub(super) fn walk(
         } else {
             0.001
         };
+        let next_y = feet.y + vertical.speed * dt - 0.5 * GRAVITY * dt * dt;
+        let next_speed = vertical.speed - GRAVITY * dt;
+        let terrain = grid.terrain_height(feet.xz());
         let ground = fixed_surfaces
             .iter()
             .filter_map(|(surface, transform)| surface.height_at(transform, feet.x, feet.z))
-            .filter(|height| *height <= feet.y + reach)
+            .chain(terrain)
+            .filter(|height| {
+                *height <= feet.y + reach
+                    || next_speed <= 0.0 && next_y <= *height && *height <= feet.y + STEP_HEIGHT
+            })
             .max_by(f32::total_cmp);
 
-        let next_y = feet.y + vertical.speed * dt - 0.5 * GRAVITY * dt * dt;
-        vertical.speed -= GRAVITY * dt;
+        vertical.speed = next_speed;
         if let Some(height) = ground
-            && (vertical.grounded && feet.y - height <= STEP_HEIGHT
-                || vertical.speed <= 0.0 && next_y <= height)
+            && (vertical.grounded && (feet.y - height).abs() <= STEP_HEIGHT
+                || next_y <= height && vertical.speed <= 0.0)
         {
             debug_assert!(height.is_finite());
             body.translation.y = height;

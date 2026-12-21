@@ -2,6 +2,7 @@ mod chunks;
 pub(crate) mod grid;
 mod grid_debug;
 pub(super) mod spawning;
+mod terrain;
 
 use bevy::prelude::*;
 
@@ -45,7 +46,10 @@ impl Plugin for WorldPlugin {
             )
             .add_systems(
                 OnExit(crate::screens::Screen::InGame),
-                |mut commands: Commands| commands.remove_resource::<spawning::BuildArea>(),
+                |mut commands: Commands, mut grid: ResMut<grid::WorldGrid>| {
+                    commands.remove_resource::<spawning::BuildArea>();
+                    grid.terrain = None;
+                },
             )
             .add_systems(
                 Update,

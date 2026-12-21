@@ -3,8 +3,9 @@ use bevy::prelude::*;
 use crate::screens::Screen;
 
 use super::{
-    WalkableSurface,
-    grid::{CELL_SIZE, GRID_WIDTH},
+    chunks::CHUNK_SIDE,
+    grid::{GRID_SIDE, GRID_WIDTH, WorldGrid},
+    terrain::Terrain,
 };
 
 #[derive(Resource)]
@@ -15,31 +16,17 @@ pub(super) fn spawn_test_area(
     asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut grid: ResMut<WorldGrid>,
 ) {
-    let tile_width = GRID_WIDTH / 8.0;
-    let tile = meshes.add(Plane3d::default().mesh().size(tile_width, tile_width));
-    let tiles = [
-        materials.add(Color::srgb_u8(0xDF, 0xDA, 0xD9)),
-        materials.add(Color::srgb_u8(0xF2, 0xE9, 0xE1)),
-    ];
+    let terrain = Terrain::test_hill();
+    let terrain_material = materials.add(StandardMaterial::default());
     let marker = meshes.add(Cylinder::new(0.24, 2.8));
     let marker_material = materials.add(Color::srgb_u8(0x28, 0x69, 0x83));
     let edge = GRID_WIDTH * 0.5;
-    let rise: f32 = 1.2;
-    let ramp_base = Vec2::splat(6.0 * CELL_SIZE);
-    let ramp_size = Vec2::new(ramp_base.x, ramp_base.y.hypot(rise));
-    let platform_size = Vec2::new(6.0, 4.0) * CELL_SIZE;
-    let ramp = meshes.add(Plane3d::default().mesh().size(ramp_size.x, ramp_size.y));
-    let platform = meshes.add(
-        Plane3d::default()
-            .mesh()
-            .size(platform_size.x, platform_size.y),
-    );
-    let raised_floor = materials.add(Color::srgb_u8(0x90, 0x7A, 0xA9));
 
     let area = commands
         .spawn((
-            Name::new("Área de teste de caminhada"),
+            Name::new("Área de construção"),
             Transform::default(),
             Visibility::default(),
             DespawnOnExit(Screen::InGame),
@@ -55,64 +42,35 @@ pub(super) fn spawn_test_area(
                 Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, -0.6, -0.9, 0.0)),
             ));
 
-            area.spawn((
-                WalkableSurface {
-                    size: Vec2::splat(GRID_WIDTH),
-                },
-                Transform::default(),
-            ));
-
+            let tree_height = terrain.height_at(Vec2::new(6.0, -10.0)).unwrap();
             area.spawn((
                 Name::new("Árvore ornamental"),
                 WorldAssetRoot(asset_server.load(
                     GltfAssetLabel::Scene(0).from_asset("models/final/cozy_ornamental_tree.glb"),
                 )),
-                Transform::from_xyz(6.0, 0.0, -10.0),
+                Transform::from_xyz(6.0, tree_height, -10.0),
             ));
 
-            for x in -4_i32..4 {
-                for z in -4_i32..4 {
+            for z in 0..GRID_SIDE / CHUNK_SIDE {
+                for x in 0..GRID_SIDE / CHUNK_SIDE {
                     area.spawn((
-                        Mesh3d(tile.clone()),
-                        MeshMaterial3d(tiles[(x + z).rem_euclid(2) as usize].clone()),
-                        Transform::from_xyz(
-                            tile_width * (x as f32 + 0.5),
-                            0.0,
-                            tile_width * (z as f32 + 0.5),
-                        ),
+                        Name::new("Chunk de terreno"),
+                        Mesh3d(meshes.add(terrain.chunk_mesh(UVec2::new(x, z)))),
+                        MeshMaterial3d(terrain_material.clone()),
                     ));
                 }
             }
 
             for (x, z) in [(-edge, 0.0), (edge, 0.0), (0.0, -edge), (0.0, edge)] {
+                let height = terrain.height_at(Vec2::new(x, z)).unwrap();
                 area.spawn((
                     Mesh3d(marker.clone()),
                     MeshMaterial3d(marker_material.clone()),
-                    Transform::from_xyz(x, 1.4, z),
+                    Transform::from_xyz(x, height + 1.4, z),
                 ));
             }
         })
         .id();
     commands.insert_resource(BuildArea(area));
-    commands.spawn((
-        ChildOf(area),
-        Name::new("Rampa"),
-        WalkableSurface { size: ramp_size },
-        Mesh3d(ramp),
-        MeshMaterial3d(raised_floor.clone()),
-        Transform::from_xyz(0.0, rise * 0.5, -5.0)
-            .with_rotation(Quat::from_rotation_x(rise.atan2(ramp_base.y))),
-        DespawnOnExit(Screen::InGame),
-    ));
-    commands.spawn((
-        ChildOf(area),
-        Name::new("Plataforma"),
-        WalkableSurface {
-            size: platform_size,
-        },
-        Mesh3d(platform),
-        MeshMaterial3d(raised_floor),
-        Transform::from_xyz(0.0, rise, -10.0),
-        DespawnOnExit(Screen::InGame),
-    ));
+    grid.terrain = Some(terrain);
 }
