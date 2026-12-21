@@ -79,36 +79,34 @@ pub(super) fn load_building_models(
     });
 }
 
+#[derive(Message)]
+pub(super) struct BeltTopologyChanged {
+    cell: UVec3,
+    direction: IVec2,
+}
+
 pub(super) fn update_conveyor_segments(
     mut commands: Commands,
     grid: Res<WorldGrid>,
     models: Res<BuildingModels>,
+    mut changes: MessageReader<BeltTopologyChanged>,
     mut belts: ParamSet<(
-        Query<(Entity, &GridPlacement, &ConveyorBelt), Added<ConveyorBelt>>,
         Query<(Entity, &GridPlacement, &ConveyorBelt)>,
         Query<&mut ConveyorBelt>,
     )>,
 ) {
-    let added = belts
-        .p0()
-        .iter()
-        .map(|(entity, placement, belt)| (entity, placement.occupied_cells()[0], belt.direction_xz))
-        .collect::<Vec<_>>();
-
-    for (entity, cell, direction) in added {
+    for &BeltTopologyChanged { cell, direction } in changes.read() {
         let delta = IVec3::new(direction.x, 0, direction.y);
+        let cell = cell.as_ivec3();
         let affected = {
-            let belt_query = belts.p1();
-            [cell.as_ivec3() - delta, cell.as_ivec3() + delta]
-                .into_iter()
-                .filter_map(|neighbor| matching_belt_at(&grid, &belt_query, neighbor, direction))
-                .chain(std::iter::once(entity))
-                .collect::<Vec<_>>()
+            let belt_query = belts.p0();
+            [cell - delta, cell, cell + delta]
+                .map(|neighbor| matching_belt_at(&grid, &belt_query, neighbor, direction))
         };
 
-        for target in affected {
+        for target in affected.into_iter().flatten() {
             let (current_segment, next_segment) = {
-                let belt_query = belts.p1();
+                let belt_query = belts.p0();
                 let Ok((_, placement, belt)) = belt_query.get(target) else {
                     continue;
                 };
@@ -127,7 +125,7 @@ pub(super) fn update_conveyor_segments(
                 )
             };
             if current_segment != next_segment {
-                if let Ok(mut belt) = belts.p2().get_mut(target) {
+                if let Ok(mut belt) = belts.p1().get_mut(target) {
                     belt.segment = next_segment;
                 }
                 commands
@@ -198,6 +196,7 @@ pub(super) fn place_building(
     mut grid: ResMut<WorldGrid>,
     area: Option<Res<BuildArea>>,
     bodies: Query<(), With<Transform>>,
+    mut changes: MessageWriter<BeltTopologyChanged>,
 ) {
     let Some(area) = area.filter(|_| bodies.contains(request.builder)) else {
         return;
@@ -207,18 +206,16 @@ pub(super) fn place_building(
     else {
         return;
     };
-    let name = match request.kind {
-        BuildKind::Conveyor => "Esteira",
-        BuildKind::Chest => "Baú",
-        BuildKind::Collector => "Coletor de esteira",
-        BuildKind::WoodCube => "Cubo de madeira",
-    };
     let Ok(entity) = grid.place(
         &mut commands,
         footprint,
         pose,
         request.kind.supports_construction(),
-        (ChildOf(area.0), Name::new(name)),
+        (
+            ChildOf(area.0),
+            Name::new(request.kind.label()),
+            request.kind,
+        ),
     ) else {
         return;
     };
@@ -226,8 +223,13 @@ pub(super) fn place_building(
     let mut building = commands.entity(entity);
     match request.kind {
         BuildKind::Conveyor => {
+            let belt = ConveyorBelt::new(request.quarter_turns);
+            changes.write(BeltTopologyChanged {
+                cell: pose.start,
+                direction: belt.direction_xz,
+            });
             building.insert((
-                ConveyorBelt::new(request.quarter_turns),
+                belt,
                 PendingBuildingModel(models.conveyor(ConveyorSegment::Single)),
             ));
         }
@@ -251,4 +253,49 @@ pub(super) fn place_building(
             ));
         }
     }
+}
+
+#[derive(Event)]
+pub(crate) struct RemoveBuilding {
+    pub(crate) builder: Entity,
+    pub(crate) target: GridRayHit,
+}
+
+pub(super) fn remove_building(
+    request: On<RemoveBuilding>,
+    mut commands: Commands,
+    grid: Res<WorldGrid>,
+    builders: Query<(), With<Inventory>>,
+    buildings: Query<(&BuildKind, &GridPlacement, Option<&Inventory>)>,
+    belts: Query<&ConveyorBelt>,
+    mut changes: MessageWriter<BeltTopologyChanged>,
+) {
+    let Some(entity) = request.target.entity else {
+        return;
+    };
+    if !builders.contains(request.builder) || grid.entity_at(request.target.cell) != Some(entity) {
+        return;
+    }
+    let Ok((kind, placement, inventory)) = buildings.get(entity) else {
+        return;
+    };
+    if inventory.is_some_and(|inventory| !inventory.is_empty()) {
+        return;
+    }
+    if kind.supports_construction()
+        && placement.occupied_cells().iter().any(|&cell| {
+            grid.entity_at(cell + UVec3::Y)
+                .is_some_and(|above| above != entity)
+        })
+    {
+        return;
+    }
+
+    if let Ok(belt) = belts.get(entity) {
+        changes.write(BeltTopologyChanged {
+            cell: request.target.cell,
+            direction: belt.direction_xz,
+        });
+    }
+    commands.entity(entity).despawn();
 }

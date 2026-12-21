@@ -13,6 +13,16 @@ const BUILD_REACH: f32 = 8.0;
 // Give controller and mouse aim about five degrees of tolerance around the horizon.
 const LEVEL_AIM_Y: f32 = 0.087;
 
+pub(crate) fn demolition_target(
+    grid: &WorldGrid,
+    origin: Vec3,
+    direction: Vec3,
+) -> Option<GridRayHit> {
+    let hit = grid.raycast(origin, direction, BUILD_REACH)?;
+    hit.entity?;
+    Some(hit)
+}
+
 pub(crate) fn target_from_aim(
     grid: &WorldGrid,
     origin: Vec3,
@@ -62,7 +72,8 @@ pub(crate) fn selected_placement(
         2 => GridTurn::Clockwise180,
         _ => GridTurn::Clockwise270,
     };
-    Some((footprint, GridPose::from_hit(footprint, turn, hit)?))
+    let pose = GridPose::from_hit(footprint, turn, hit)?;
+    pose.fits(footprint).then_some((footprint, pose))
 }
 
 #[cfg(test)]
@@ -150,6 +161,21 @@ mod tests {
             .raycast(Vec3::new(0.5, 0.25, 1.7), Vec3::NEG_Z, 5.0)
             .unwrap();
         assert_eq!(side.normal, IVec3::Z);
+    }
+
+    #[test]
+    fn aiming_past_a_building_on_the_edge_hides_the_preview() {
+        use crate::gameplay::world::grid::GRID_WIDTH;
+
+        let last_x = (GRID_WIDTH / CELL_SIZE) as u32 - 1;
+        let hit = GridRayHit {
+            cell: UVec3::new(last_x, 0, 10),
+            normal: IVec3::X,
+            entity: Some(Entity::PLACEHOLDER),
+        };
+
+        assert!(selected_placement(BuildKind::Conveyor, 0, hit).is_none());
+        assert!(selected_placement(BuildKind::Chest, 0, hit).is_none());
     }
 
     #[test]

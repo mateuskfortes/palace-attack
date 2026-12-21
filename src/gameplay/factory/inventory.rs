@@ -22,6 +22,10 @@ impl Inventory {
         }
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.slots.iter().all(Option::is_none)
+    }
+
     pub(crate) fn slot_count(&self) -> usize {
         self.slots.len()
     }

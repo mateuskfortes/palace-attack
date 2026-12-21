@@ -104,6 +104,9 @@ src/
 │   │   ├── layout.rs
 │   │   └── navigation.rs
 │   ├── in_game.rs
+│   ├── in_game/
+│   │   ├── build_controls.rs
+│   │   └── conveyor_animation.rs
 │   ├── loading.rs
 │   ├── loading/
 │   │   └── stage.rs
@@ -200,7 +203,7 @@ tests/
 - A colocação mira a face de uma construção ou a superfície do terreno e encaixa o volume na grade. A mira de construção alcança 8 m. Perto da horizontal, se a mira não atingir uma construção diretamente, procure a face superior mais alta abaixo do ponto final do raio. Mire para baixo para construir no piso. A mira da esteira usa a altura visível do modelo, enquanto a ocupação e o apoio usam células inteiras. F3 mostra a fatia Y apontada pela prévia e os volumes ocupados.
 - As construções atuais selecionáveis são esteira, baú, coletor e cubo de madeira. O cubo ocupa 1×1×1 célula e usa malha/material do Bevy, sem arquivo de modelo.
 - Cada construção define os pontos inferiores que precisam de apoio e se pode apoiar construções. Por enquanto, esteira, coletor e baú exigem apoio; todas as células inferiores do baú precisam de apoio. O cubo de madeira ocupa 1×1×1 m e apoia construções pela célula acima; as demais construções não apoiam outras. O terreno apoia construções em células planas na altura exata da base. A malha, a caminhada e a mira usam as mesmas amostras de altura de 1 m, compartilhadas entre os chunks. Superfícies fixas adicionais podem usar `WalkableSurface`; construções não são caminháveis nesta etapa.
-- Toda ação de construção disponível por teclado também deve ser acessível no controle Xbox. Na tela de jogo, teclas 1–4 e D-pad esquerdo/direito selecionam a construção, RT coloca e B gira. Exiba esses atalhos junto aos atalhos de teclado na interface.
+- Toda ação de construção disponível por teclado também deve ser acessível no controle Xbox. Na tela de jogo, Q seleciona construção e E seleciona demolição. LB/RB percorrem as ferramentas. Clique esquerdo, C ou RT usam a ferramenta ativa. Teclas 1–4 e D-pad esquerdo/direito selecionam a peça, e R ou B gira. Exiba os atalhos na interface. A barra envia `PlaceBuilding` ou `RemoveBuilding`; a simulação mantém a construção gratuita por enquanto. A demolição exige mira direta, impede a remoção de baús com itens ou de peças que sustentam outras e atualiza as junções das esteiras vizinhas.
 - Aqueça os modelos de construção em `Screen::Loading`, antes de gerar a partida. Use os handles já registrados em `BuildingModels` e processe lotes limitados em uma câmera com textura e camada de renderização próprias. A cena temporária usa apenas componentes visuais e não registra entidades na grade. Mantenha as opções de renderização compatíveis com as da câmera de jogo.
 - Os itens iniciais de teste ficam em `gameplay/player/debug_inventory.rs` e são aplicados apenas quando `debug_assertions` está ativo. No perfil release padrão, o jogador começa com o inventário vazio.
 - O inventário abre com I ou Y e fecha com I, Y ou B. D-pad e setas navegam por linha e coluna. Na troca com um baú, esquerda e direita atravessam para o painel vizinho na borda da grade.

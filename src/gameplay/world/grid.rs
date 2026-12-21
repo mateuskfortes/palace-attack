@@ -170,6 +170,16 @@ pub(crate) struct GridPose {
 }
 
 impl GridPose {
+    pub(crate) fn fits(self, footprint: &Footprint) -> bool {
+        let bounds = UVec3::new(GRID_SIDE, GRID_HEIGHT, GRID_SIDE);
+        self.start.cmplt(bounds).all()
+            && self
+                .turn
+                .size(footprint.size)
+                .cmple(bounds - self.start)
+                .all()
+    }
+
     pub(crate) fn transform(self, footprint: &Footprint) -> Transform {
         let size = self.turn.size(footprint.size);
         let center = (self.start.xz().as_vec2() + size.xz().as_vec2() * 0.5) * CELL_SIZE
@@ -310,14 +320,7 @@ impl WorldGrid {
         footprint: &Footprint,
         pose: GridPose,
     ) -> Result<Vec<UVec3>, PlacementError> {
-        let size = pose.turn.size(footprint.size);
-        if pose.start.x >= GRID_SIDE
-            || pose.start.y >= GRID_HEIGHT
-            || pose.start.z >= GRID_SIDE
-            || size.x > GRID_SIDE - pose.start.x
-            || size.y > GRID_HEIGHT - pose.start.y
-            || size.z > GRID_SIDE - pose.start.z
-        {
+        if !pose.fits(footprint) {
             return Err(PlacementError::OutsideGrid);
         }
 

@@ -8,7 +8,10 @@ use bevy::{prelude::*, ui::IsDefaultUiCamera};
 
 use crate::screens::{InGameOverlay, Screen};
 
-use self::input::LocalInput;
+pub(crate) use self::input::LocalInput;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct PlayerControls;
 use super::{PLAYER_HEIGHT, factory::inventory::Inventory};
 
 pub(super) struct PlayerPlugin;
@@ -48,6 +51,7 @@ impl Plugin for PlayerPlugin {
                 Update,
                 (input::read_controls, camera::look, movement::walk)
                     .chain()
+                    .in_set(PlayerControls)
                     .run_if(in_state(Screen::InGame))
                     .run_if(in_state(InGameOverlay::Playing)),
             );

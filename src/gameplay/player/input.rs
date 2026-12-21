@@ -11,10 +11,11 @@ const STICK_LOOK_SPEED: f32 = 2.4;
 const STICK_DEADZONE: f32 = 0.18;
 
 #[derive(Component, Default)]
-pub(super) struct LocalInput {
+pub(crate) struct LocalInput {
     pub(super) movement: Vec2,
     pub(super) look: Vec2,
     pub(super) jump: bool,
+    pub(crate) use_tool: bool,
 }
 
 fn apply_deadzone(value: Vec2) -> Vec2 {
@@ -103,6 +104,7 @@ pub(super) fn read_controls(
         } else {
             Vec2::ZERO
         } + gamepad_look * STICK_LOOK_SPEED * sensitivity.gamepad * time.delta_secs(),
+        use_tool: accepts_keyboard && mouse.just_pressed(MouseButton::Left),
         jump: accepts_keyboard && keyboard.just_pressed(KeyCode::Space)
             || gamepad.is_some_and(|gamepad| gamepad.just_pressed(GamepadButton::South)),
     };
