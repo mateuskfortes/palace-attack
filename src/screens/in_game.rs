@@ -1,9 +1,13 @@
-use bevy::prelude::*;
 use bevy::{
+    asset::{LoadState, RecursiveDependencyLoadState},
     input_focus::tab_navigation::TabIndex,
+    prelude::*,
+    render::{ExtractSchedule, MainWorld, RenderApp, render_resource::PipelineCache},
     ui_widgets::{Activate, observe},
+    world_serialization::{WorldAssetRoot, WorldInstance},
 };
 
+use crate::gameplay::factory::logistics::belts::MODEL_PATH;
 use crate::gameplay::{
     building::{
         BuildKind, PlaceBuilding,
@@ -25,24 +29,159 @@ pub(super) struct InGamePlugin;
 impl Plugin for InGamePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BuildSelection>()
+            .init_resource::<ModelWarmup>()
+            .insert_resource(RenderPipelinesReady::default())
             .add_plugins(conveyor_animation::plugin)
             .add_systems(
                 OnEnter(Screen::InGame),
-                (spawn_build_controls, spawn_preview),
+                (spawn_build_controls, spawn_preview, start_model_warmup),
             )
             .add_systems(
                 Update,
                 build_hotkeys
                     .run_if(in_state(Screen::InGame))
-                    .run_if(in_state(InGameOverlay::Playing)),
+                    .run_if(in_state(InGameOverlay::Playing))
+                    .run_if(model_warmup_complete),
             )
             .add_systems(
                 PostUpdate,
                 update_preview
                     .run_if(in_state(Screen::InGame))
                     .run_if(in_state(InGameOverlay::Playing)),
-            );
+            )
+            .add_systems(Update, finish_model_warmup.run_if(in_state(Screen::InGame)));
+
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app.add_systems(ExtractSchedule, update_render_pipelines_ready);
+        }
     }
+}
+
+#[derive(Resource, Default)]
+struct RenderPipelinesReady(bool);
+
+#[derive(Resource, Default)]
+struct ModelWarmup {
+    confirmation_frames: u8,
+    complete: bool,
+}
+
+#[derive(Component)]
+struct WarmupModel;
+
+#[derive(Component)]
+struct WarmupOverlay;
+
+fn update_render_pipelines_ready(mut main_world: ResMut<MainWorld>, pipelines: Res<PipelineCache>) {
+    if let Some(mut ready) = main_world.get_resource_mut::<RenderPipelinesReady>() {
+        ready.0 = pipelines.waiting_pipelines().count() == 0;
+    }
+}
+
+fn model_warmup_complete(warmup: Res<ModelWarmup>) -> bool {
+    warmup.complete
+}
+
+fn start_model_warmup(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    mut warmup: ResMut<ModelWarmup>,
+    mut overlay: ResMut<NextState<InGameOverlay>>,
+) {
+    *warmup = ModelWarmup::default();
+    overlay.set(InGameOverlay::Loading);
+
+    commands.spawn((
+        Name::new("Aquecimento visual da esteira"),
+        WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(MODEL_PATH))),
+        Transform::from_xyz(0.0, 0.0, -4.0),
+        WarmupModel,
+        DespawnOnExit(Screen::InGame),
+    ));
+
+    let font: Handle<Font> = assets.load("fonts/DejaVuSans.ttf");
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                right: px(0),
+                top: px(0),
+                bottom: px(0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.10, 0.08, 0.14)),
+            GlobalZIndex(100),
+            WarmupOverlay,
+            DespawnOnExit(Screen::InGame),
+        ))
+        .with_child((
+            Text::new("Preparando partida..."),
+            TextFont {
+                font: font.into(),
+                font_size: FontSize::Px(20.0),
+                ..default()
+            },
+            TextColor(super::palette::TEXT),
+        ));
+}
+
+fn finish_model_warmup(
+    assets: Res<AssetServer>,
+    pipelines: Res<RenderPipelinesReady>,
+    mut warmup: ResMut<ModelWarmup>,
+    models: Query<(Entity, &WorldAssetRoot, Option<&WorldInstance>), With<WarmupModel>>,
+    overlays: Query<Entity, With<WarmupOverlay>>,
+    mut commands: Commands,
+    mut next_overlay: ResMut<NextState<InGameOverlay>>,
+) {
+    if warmup.complete || models.is_empty() {
+        return;
+    }
+
+    let mut failed = false;
+    let assets_ready =
+        models.iter().all(
+            |(_, model, instance)| match assets.get_load_states(model.0.id()) {
+                Some((LoadState::Loaded, _, RecursiveDependencyLoadState::Loaded)) => {
+                    instance.is_some()
+                }
+                Some((LoadState::Failed(_), _, _))
+                | Some((_, _, RecursiveDependencyLoadState::Failed(_))) => {
+                    failed = true;
+                    false
+                }
+                _ => false,
+            },
+        );
+
+    if failed {
+        error!("Não foi possível aquecer o modelo da esteira; a sessão vai continuar.");
+    }
+
+    if failed || (assets_ready && pipelines.0) {
+        warmup.confirmation_frames = warmup.confirmation_frames.saturating_add(1);
+    } else {
+        warmup.confirmation_frames = 0;
+    }
+
+    if warmup.confirmation_frames < 5 {
+        return;
+    }
+
+    if !failed {
+        info!("Modelo da esteira e pipelines prontos para renderização.");
+    }
+    warmup.complete = true;
+    for (entity, _, _) in &models {
+        commands.entity(entity).despawn();
+    }
+    for entity in &overlays {
+        commands.entity(entity).despawn();
+    }
+    next_overlay.set(InGameOverlay::Playing);
 }
 
 #[derive(Resource, Default)]
@@ -144,11 +283,12 @@ fn on_build_control(
     mut selection: ResMut<BuildSelection>,
     mut commands: Commands,
     overlay: Res<State<InGameOverlay>>,
+    warmup: Res<ModelWarmup>,
     local: Option<Res<LocalSession>>,
     transforms: Query<&Transform, Without<BuildPreview>>,
     grid: Res<WorldGrid>,
 ) {
-    if *overlay.get() != InGameOverlay::Playing {
+    if *overlay.get() != InGameOverlay::Playing || !warmup.complete {
         return;
     }
     let Ok(action) = action.get(event.entity) else {

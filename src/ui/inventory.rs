@@ -75,6 +75,7 @@ fn toggle_inventory(
             next_overlay.set(InGameOverlay::Playing);
         }
         InGameOverlay::Playing
+        | InGameOverlay::Loading
         | InGameOverlay::Inventory
         | InGameOverlay::ChestInventory
         | InGameOverlay::Settings => {}

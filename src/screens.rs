@@ -23,6 +23,7 @@ pub(crate) enum Screen {
 pub(crate) enum InGameOverlay {
     #[default]
     Playing,
+    Loading,
     Inventory,
     ChestInventory,
     Settings,
