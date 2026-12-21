@@ -1,7 +1,7 @@
 # Centralização lateral das pontas da esteira
 
 - Data: 2026-12-21
-- Commit: `7b33306`
+- Commit: `a6f7699`
 - Domínios: esteiras, assets
 
 ## Mudança
