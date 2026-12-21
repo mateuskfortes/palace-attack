@@ -7,7 +7,14 @@ pub(crate) use construction::{BuildingModels, PlaceBuilding};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Startup, construction::load_building_models)
-        .add_systems(Update, construction::attach_loaded_models)
+        .add_systems(
+            Update,
+            (
+                construction::update_conveyor_segments,
+                construction::attach_loaded_models,
+            )
+                .chain(),
+        )
         .add_observer(construction::place_building);
 }
 

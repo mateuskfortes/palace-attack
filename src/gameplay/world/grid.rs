@@ -344,6 +344,10 @@ impl WorldGrid {
         let (chunk, slot) = address(cell);
         self.chunks.get(&chunk)?.get(slot).copied().flatten()
     }
+
+    pub(crate) fn entity_at(&self, cell: UVec3) -> Option<Entity> {
+        self.occupant(cell).map(|occupant| occupant.entity)
+    }
 }
 
 fn free_cells(mut world: DeferredWorld, context: HookContext) {

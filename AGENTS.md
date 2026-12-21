@@ -40,22 +40,30 @@ assets/
 ├── models/
 │   ├── blender/
 │   │   ├── cozy_ornamental_tree.blend
-│   │   ├── cozy_conveyor_belt.blend
 │   │   ├── cozy_storage_chest.blend
 │   │   └── factory/
 │   │       └── logistics/
-│   │           └── collectors/
-│   │               └── wooden_belt_collector/
-│   │                   └── wooden_belt_collector.blend
+│   │           ├── collectors/
+│   │           │   └── wooden_belt_collector/
+│   │           │       └── wooden_belt_collector.blend
+│   │           └── belts/
+│   │               └── straight_conveyor/
+│   │                   ├── conveyor_single.blend
+│   │                   └── straight_conveyor.blend
 │   └── final/
 │       ├── cozy_ornamental_tree.glb
-│       ├── cozy_conveyor_belt.glb
 │       ├── cozy_storage_chest.glb
 │       └── factory/
 │           └── logistics/
-│               └── collectors/
-│                   └── wooden_belt_collector/
-│                       └── wooden_belt_collector.glb
+│               ├── collectors/
+│               │   └── wooden_belt_collector/
+│               │       └── wooden_belt_collector.glb
+│               └── belts/
+│                   └── straight_conveyor/
+│                       ├── conveyor_single.glb
+│                       ├── conveyor_start.glb
+│                       ├── conveyor_middle.glb
+│                       └── conveyor_end.glb
 ├── scenes/
 ├── textures/
 └── ui/
@@ -177,7 +185,7 @@ tests/
 - `screens/settings.rs` compõe as abas de configuração; implemente cada categoria em `screens/settings/<categoria>.rs` e mantenha seus valores de runtime fora da apresentação.
 - Organize a fábrica por mecânica, não por item individual. `factory/items.rs` define identidade, pilhas e definições compartilhadas; `factory/items/catalog.rs` consulta o catálogo de itens. Inventários ficam em `inventory.rs`; armazenamento e baús em `storage/`; transporte, esteiras, conectores e transferências em `logistics/`. Receitas e máquinas ficam nos módulos próprios de produção.
 - O inventário do jogador tem 9 slots e o baú tem 27. Ambos usam o componente `Inventory`; cada slot comporta uma pilha de um tipo de item e o limite vem do catálogo. A UI solicita transferências por `TransferStack`. O sistema em `gameplay/factory/logistics/transfer.rs` executa a transferência usando as regras de pilha de `gameplay/factory/inventory.rs`.
-- Construções da fábrica usam as regras compartilhadas de colocação e validação em `building/`. Módulos de armazenamento e logística definem o comportamento específico do baú, da esteira e do conector, sem duplicar o índice da grade. A interface envia `PlaceBuilding`, e a colocação acontece em `gameplay/building/construction.rs`. A animação identifica esteiras pelo componente `ConveyorBelt`.
+- Construções da fábrica usam as regras compartilhadas de colocação e validação em `building/`. Módulos de armazenamento e logística definem o comportamento específico do baú, da esteira e do conector, sem duplicar o índice da grade. A interface envia `PlaceBuilding`, e a colocação acontece em `gameplay/building/construction.rs`. O componente `ConveyorBelt` guarda direção e segmento; esteiras retas na mesma direção usam os modelos `conveyor_single`, `conveyor_start`, `conveyor_middle` e `conveyor_end` conforme as células vizinhas imediatas. A borracha cabe no footprint; o conjunto visual da junção fica centrado na borda e pode atravessá-la. A animação toca todos os clipes daquele GLB.
 - Mantenha módulos privados por padrão e exponha apenas o necessário entre funcionalidades.
 - Agrupe assets por tipo e dados de jogo por domínio em `assets/data/`.
 - Mantenha o primeiro nível de `assets/` organizado por tipo (`models`, `textures`, `ui`, `audio`, `materials`, `scenes` e `data`). Dentro de cada tipo, organize por domínio e categoria para que pastas únicas não acumulem milhares de arquivos.
@@ -188,6 +196,7 @@ tests/
 - Siga o versionamento semântico documentado em `docs/technical/versioning.md`; mantenha `Cargo.toml` como única fonte da versão do jogo.
 - Registre em `docs/ai/changes/` decisões e mudanças duradouras que ajudem agentes futuros, seguindo `docs/ai/README.md`. Faça uma nota por mudança coerente, ligada ao commit quando existir; não duplique cada commit nem use esse registro como estado atual do projeto. Antes de uma tarefa, procure só as notas relevantes ao domínio com `rg`; confirme os fatos no código e na documentação atual.
 - Registre as células 3D exatas que cada construção ocupa em `Footprint`, incluindo vazios. As células são cubos de 1 m. O footprint gira em quartos de volta no eixo Y; a origem é o canto mínimo do volume após a rotação e o pivô do modelo fica no centro da face inferior. A grade mede 32 × 32 × 256 células, com Y de 0 a 255. Cada chunk cobre 16 × 16 células XZ em toda a altura; os chunks são alocados sob demanda. O chão e superfícies fixas ficam fora do índice de construções.
+- Modelos colocados em uma célula devem manter a geometria visual dentro dos limites XZ do footprint, exceto os detalhes da junção entre esteiras alinhadas. A engrenagem e o apoio da junção devem ficar centrados na borda compartilhada e podem cruzar visualmente para a célula vizinha; o footprint lógico continua ocupando uma célula e só um segmento fornece cada junção.
 - A colocação mira a face de uma construção ou o piso principal e encaixa o volume na célula adjacente. A mira de construção alcança 8 m. Perto da horizontal, se a mira não atingir uma construção diretamente, procure a face superior mais alta abaixo do ponto final do raio. Mire para baixo para construir no piso. A mira da esteira usa a altura visível do modelo, enquanto a ocupação e o apoio usam células inteiras. F3 mostra a fatia Y apontada pela prévia e os volumes ocupados.
 - As construções atuais selecionáveis são esteira, baú, coletor e cubo de madeira. O cubo ocupa 1×1×1 célula e usa malha/material do Bevy, sem arquivo de modelo.
 - Cada construção define os pontos inferiores que precisam de apoio e se pode apoiar construções. Por enquanto, esteira, coletor e baú exigem apoio; todas as células inferiores do baú precisam de apoio. O cubo de madeira ocupa 1×1×1 m e apoia construções pela célula acima; as demais construções não apoiam outras. Só o piso principal no nível Y=0 apoia construções. Superfícies `WalkableSurface` continuam controlando o movimento do jogador; construções não são caminháveis nesta etapa.
