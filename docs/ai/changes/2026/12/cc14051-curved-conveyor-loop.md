@@ -1,7 +1,7 @@
 # Ciclo fechado e curva nas duas mãos
 
 - Data: 2026-12-22
-- Commit: `pendente`
+- Commit: `cc14051`
 - Domínios: assets, esteiras, animação
 
 ## Mudança

@@ -1,7 +1,7 @@
 # Saída arredondada da curva no runtime
 
 - Data: 2026-12-22
-- Commit: `pendente`
+- Commit: `cc14051`
 - Domínios: esteiras, construção, animação, assets
 
 ## Mudança

@@ -1,7 +1,7 @@
 # Esteira curva de 90°
 
 - Data: 2026-12-21
-- Commit: `pendente`
+- Commit: `cc14051`
 - Domínios: esteiras, assets, animação
 
 ## Mudança

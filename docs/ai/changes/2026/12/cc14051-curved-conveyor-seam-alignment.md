@@ -1,7 +1,7 @@
 # Alinhamento das engrenagens e nervuras da curva
 
 - Data: 2026-12-22
-- Commit: `pendente`
+- Commit: `cc14051`
 - Domínios: assets, esteiras, animação
 
 ## Mudança

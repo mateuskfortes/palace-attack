@@ -1,7 +1,7 @@
 # Acabamento e ciclo das esteiras retas
 
 - Data: 2026-12-21
-- Commit: `pendente`
+- Commit: `cc14051`
 - Domínios: assets, esteiras, animação
 
 ## Mudança

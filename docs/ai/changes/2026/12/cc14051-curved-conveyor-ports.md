@@ -1,7 +1,7 @@
 # Encaixe da esteira curva com as retas
 
 - Data: 2026-12-21
-- Commit: `pendente`
+- Commit: `cc14051`
 - Domínios: assets, esteiras, animação
 
 ## Mudança
