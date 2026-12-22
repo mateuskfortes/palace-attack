@@ -1,4 +1,5 @@
 mod app;
+mod controls;
 mod game;
 mod gameplay;
 mod screens;

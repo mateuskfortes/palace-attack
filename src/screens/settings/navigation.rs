@@ -1,19 +1,20 @@
+use std::cmp::Reverse;
+
 use bevy::{
     input_focus::{FocusCause, InputFocus, InputFocusVisible},
     prelude::*,
 };
 
-use crate::gameplay::player::LookSensitivity;
+use crate::{controls::ActiveGamepad, gameplay::player::LookSensitivity};
 
-use super::{ActiveTab, SettingsExitButton, SettingsPageAction, SettingsTab, change_sensitivity};
+use super::{
+    ActiveTab, SettingOption, SettingsExitButton, SettingsPageAction, SettingsTab,
+    change_sensitivity,
+};
 
-pub(super) fn switch_tab(gamepads: Query<&Gamepad>, mut active: ResMut<ActiveTab>) {
-    let previous = gamepads
-        .iter()
-        .any(|gamepad| gamepad.just_pressed(GamepadButton::LeftTrigger));
-    let next = gamepads
-        .iter()
-        .any(|gamepad| gamepad.just_pressed(GamepadButton::RightTrigger));
+pub(super) fn switch_tab(gamepad: ActiveGamepad, mut active: ResMut<ActiveTab>) {
+    let previous = gamepad.just_pressed(GamepadButton::LeftTrigger);
+    let next = gamepad.just_pressed(GamepadButton::RightTrigger);
     if previous == next {
         return;
     }
@@ -40,9 +41,13 @@ enum SettingsDirection {
     Right,
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "One navigation step either moves focus or adjusts the focused setting"
+)]
 pub(super) fn navigate_settings(
     keyboard: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
+    gamepad: ActiveGamepad,
     active: Res<ActiveTab>,
     mut focus: ResMut<InputFocus>,
     mut focus_visible: ResMut<InputFocusVisible>,
@@ -50,108 +55,121 @@ pub(super) fn navigate_settings(
     exit_buttons: Query<Entity, With<SettingsExitButton>>,
     mut sensitivity: ResMut<LookSensitivity>,
 ) {
-    let up = keyboard.just_pressed(KeyCode::ArrowUp)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::DPadUp));
-    let down = keyboard.just_pressed(KeyCode::ArrowDown)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::DPadDown));
-    let left = keyboard.just_pressed(KeyCode::ArrowLeft)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::DPadLeft));
-    let right = keyboard.just_pressed(KeyCode::ArrowRight)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::DPadRight));
-    let direction = match (up, down, left, right) {
-        (true, false, false, false) => SettingsDirection::Up,
-        (false, true, false, false) => SettingsDirection::Down,
-        (false, false, true, false) => SettingsDirection::Left,
-        (false, false, false, true) => SettingsDirection::Right,
-        _ => return,
+    let Some(direction) = pressed_direction(&keyboard, &gamepad) else {
+        return;
     };
-
-    let current = focus.get();
     let actions: Vec<_> = page_actions
         .iter()
         .filter(|(_, action)| action.tab == active.0)
         .map(|(entity, action)| (entity, action.row, action.option))
         .collect();
+    let current = focus.get();
+    let exit = current
+        .filter(|&entity| exit_buttons.contains(entity))
+        .or_else(|| exit_buttons.iter().next());
 
-    let current_action = current.and_then(|entity| {
-        actions
-            .iter()
-            .find(|(candidate, _, _)| *candidate == entity)
-            .copied()
-    });
-
-    if let Some((_, row, option)) = current_action {
-        match direction {
-            SettingsDirection::Left => {
-                change_sensitivity(option, -1.0, &mut sensitivity);
-                return;
-            }
-            SettingsDirection::Right => {
-                change_sensitivity(option, 1.0, &mut sensitivity);
-                return;
-            }
-            SettingsDirection::Up | SettingsDirection::Down => {}
-        }
-
-        let rows: Vec<_> = actions.iter().map(|(_, row, _)| *row).collect();
-        let next_row =
-            adjacent_setting_row(row, matches!(direction, SettingsDirection::Down), &rows);
-        let target = next_row
-            .and_then(|row| actions.iter().find(|(_, candidate, _)| *candidate == row))
-            .map(|(entity, _, _)| *entity)
-            .or_else(|| {
-                (matches!(direction, SettingsDirection::Down) && next_row.is_none())
-                    .then(|| exit_buttons.iter().next())
-                    .flatten()
-            });
-        if let Some(entity) = target {
+    match navigation_action(direction, current, &actions, exit) {
+        Some(NavigationAction::Focus(entity)) => {
             focus.set(entity, FocusCause::Navigated);
             focus_visible.0 = true;
         }
-        return;
-    }
-
-    if current.is_some_and(|entity| exit_buttons.contains(entity)) {
-        if matches!(direction, SettingsDirection::Up)
-            && let Some(row) = actions.iter().map(|(_, row, _)| *row).max()
-            && let Some((entity, _, _)) = actions.iter().find(|(_, candidate, _)| *candidate == row)
-        {
-            focus.set(*entity, FocusCause::Navigated);
-            focus_visible.0 = true;
+        Some(NavigationAction::Adjust(option, step)) => {
+            change_sensitivity(option, step, &mut sensitivity);
         }
-        return;
-    }
-
-    if let Some(entity) = actions
-        .iter()
-        .min_by_key(|(_, row, _)| row)
-        .map(|(entity, _, _)| *entity)
-        .or_else(|| exit_buttons.iter().next())
-    {
-        focus.set(entity, FocusCause::Navigated);
-        focus_visible.0 = true;
+        None => {}
     }
 }
 
-fn adjacent_setting_row(current: usize, down: bool, rows: &[usize]) -> Option<usize> {
-    if down {
-        rows.iter().copied().filter(|row| *row > current).min()
-    } else {
-        rows.iter().copied().filter(|row| *row < current).max()
+fn pressed_direction(
+    keyboard: &ButtonInput<KeyCode>,
+    gamepad: &ActiveGamepad,
+) -> Option<SettingsDirection> {
+    let mut pressed = [
+        (
+            KeyCode::ArrowUp,
+            GamepadButton::DPadUp,
+            SettingsDirection::Up,
+        ),
+        (
+            KeyCode::ArrowDown,
+            GamepadButton::DPadDown,
+            SettingsDirection::Down,
+        ),
+        (
+            KeyCode::ArrowLeft,
+            GamepadButton::DPadLeft,
+            SettingsDirection::Left,
+        ),
+        (
+            KeyCode::ArrowRight,
+            GamepadButton::DPadRight,
+            SettingsDirection::Right,
+        ),
+    ]
+    .into_iter()
+    .filter(|&(key, button, _)| keyboard.just_pressed(key) || gamepad.just_pressed(button));
+    let (_, _, direction) = pressed.next()?;
+    pressed.next().is_none().then_some(direction)
+}
+
+#[derive(Debug, PartialEq)]
+enum NavigationAction {
+    Focus(Entity),
+    Adjust(SettingOption, f32),
+}
+
+fn navigation_action(
+    direction: SettingsDirection,
+    current: Option<Entity>,
+    actions: &[(Entity, usize, SettingOption)],
+    exit: Option<Entity>,
+) -> Option<NavigationAction> {
+    use SettingsDirection::{Down, Left, Right, Up};
+
+    if let Some(&(_, row, option)) = actions
+        .iter()
+        .find(|(entity, _, _)| Some(*entity) == current)
+    {
+        return match direction {
+            Left => Some(NavigationAction::Adjust(option, -1.0)),
+            Right => Some(NavigationAction::Adjust(option, 1.0)),
+            Up => actions
+                .iter()
+                .filter(|(_, candidate, _)| *candidate < row)
+                .min_by_key(|(_, candidate, _)| Reverse(*candidate))
+                .map(|&(entity, _, _)| NavigationAction::Focus(entity)),
+            Down => actions
+                .iter()
+                .filter(|(_, candidate, _)| *candidate > row)
+                .min_by_key(|(_, candidate, _)| *candidate)
+                .map(|&(entity, _, _)| entity)
+                .or(exit)
+                .map(NavigationAction::Focus),
+        };
     }
+
+    if current.is_some() && current == exit {
+        return if matches!(direction, Up) {
+            actions
+                .iter()
+                .min_by_key(|(_, row, _)| Reverse(*row))
+                .map(|&(entity, _, _)| NavigationAction::Focus(entity))
+        } else {
+            None
+        };
+    }
+
+    actions
+        .iter()
+        .min_by_key(|(_, row, _)| *row)
+        .map(|&(entity, _, _)| entity)
+        .or(exit)
+        .map(NavigationAction::Focus)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SettingsTab, adjacent_setting_row, adjacent_tab};
+    use super::*;
 
     #[test]
     fn shoulder_navigation_wraps_between_settings_tabs() {
@@ -167,8 +185,41 @@ mod tests {
     }
 
     #[test]
-    fn down_moves_to_the_next_setting_row() {
-        assert_eq!(adjacent_setting_row(0, true, &[0, 1]), Some(1));
-        assert_eq!(adjacent_setting_row(1, false, &[0, 1]), Some(0));
+    fn directions_move_focus_between_settings_and_exit_or_adjust_the_value() {
+        use NavigationAction::{Adjust, Focus};
+        use SettingsDirection::{Down, Left, Right, Up};
+
+        let mut world = World::new();
+        let first = world.spawn_empty().id();
+        let last = world.spawn_empty().id();
+        let exit = world.spawn_empty().id();
+        let actions = [
+            (last, 2, SettingOption::GamepadSensitivity),
+            (first, 0, SettingOption::MouseSensitivity),
+        ];
+        for (direction, current, expected) in [
+            (Down, None, Some(Focus(first))),
+            (Down, Some(first), Some(Focus(last))),
+            (Down, Some(last), Some(Focus(exit))),
+            (Up, Some(exit), Some(Focus(last))),
+            (Up, Some(last), Some(Focus(first))),
+            (Up, Some(first), None),
+            (Down, Some(exit), None),
+            (
+                Left,
+                Some(first),
+                Some(Adjust(SettingOption::MouseSensitivity, -1.0)),
+            ),
+            (
+                Right,
+                Some(last),
+                Some(Adjust(SettingOption::GamepadSensitivity, 1.0)),
+            ),
+        ] {
+            assert_eq!(
+                navigation_action(direction, current, &actions, Some(exit)),
+                expected
+            );
+        }
     }
 }

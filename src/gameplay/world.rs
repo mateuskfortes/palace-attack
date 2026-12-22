@@ -48,6 +48,7 @@ impl Plugin for WorldPlugin {
                 OnExit(crate::screens::Screen::InGame),
                 |mut commands: Commands, mut grid: ResMut<grid::WorldGrid>| {
                     commands.remove_resource::<spawning::BuildArea>();
+                    commands.remove_resource::<super::collision::MovementBounds>();
                     grid.terrain = None;
                 },
             )

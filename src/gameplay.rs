@@ -1,4 +1,5 @@
 pub(crate) mod building;
+mod collision;
 pub(crate) mod factory;
 pub(crate) mod player;
 pub(crate) mod world;

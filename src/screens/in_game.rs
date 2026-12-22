@@ -5,7 +5,7 @@ use crate::gameplay::{
         BuildKind,
         placement::{selected_placement, target_from_aim},
     },
-    player::LocalSession,
+    player::{LocalSession, PlayerAim},
     world::grid::{CELL_SIZE, GridDebugLayer, WorldGrid},
 };
 
@@ -13,15 +13,21 @@ use super::{InGameOverlay, Screen};
 use build_controls::{BuildSelection, Tool};
 
 mod build_controls;
+mod building_models;
+pub(super) use building_models::BuildingModels;
 mod conveyor_animation;
 
 pub(super) struct InGamePlugin;
 
 impl Plugin for InGamePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((conveyor_animation::plugin, build_controls::plugin))
-            .add_systems(OnEnter(Screen::InGame), spawn_preview)
-            .add_systems(PostUpdate, update_preview.run_if(in_state(Screen::InGame)));
+        app.add_plugins((
+            building_models::plugin,
+            conveyor_animation::plugin,
+            build_controls::plugin,
+        ))
+        .add_systems(OnEnter(Screen::InGame), spawn_preview)
+        .add_systems(PostUpdate, update_preview.run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -36,16 +42,6 @@ struct PreviewAssets {
 
 #[derive(Component)]
 struct BuildPreview;
-
-fn aim(
-    local: &LocalSession,
-    transforms: &Query<&Transform, Without<BuildPreview>>,
-) -> Option<(Vec3, Vec3)> {
-    let [body, camera] = transforms.get_many([local.player, local.camera]).ok()?;
-    let origin = body.transform_point(camera.translation);
-    let direction = body.rotation * camera.rotation * Vec3::NEG_Z;
-    Some((origin, direction))
-}
 
 fn spawn_preview(
     mut commands: Commands,
@@ -85,6 +81,10 @@ fn spawn_preview(
     ));
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Preview pose, validity and debug slice are derived together from the same grid hit"
+)]
 fn update_preview(
     overlay: Res<State<InGameOverlay>>,
     selection: Res<BuildSelection>,
@@ -92,7 +92,7 @@ fn update_preview(
     grid: Res<WorldGrid>,
     mut debug_layer: ResMut<GridDebugLayer>,
     local: Res<LocalSession>,
-    transforms: Query<&Transform, Without<BuildPreview>>,
+    builders: Query<(&Transform, &PlayerAim), Without<BuildPreview>>,
     preview: Single<
         (
             &mut Transform,
@@ -108,9 +108,11 @@ fn update_preview(
         visibility.set_if_neq(Visibility::Hidden);
         return;
     }
-    let Some(target) = aim(&local, &transforms)
-        .and_then(|(origin, direction)| target_from_aim(&grid, origin, direction))
-    else {
+    let target = builders.get(local.player).ok().and_then(|(body, aim)| {
+        let (origin, direction) = aim.ray(body);
+        target_from_aim(&grid, origin, direction)
+    });
+    let Some(target) = target else {
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };

@@ -3,11 +3,13 @@ use bevy::{
     prelude::*,
 };
 
+use crate::controls::ActiveGamepad;
+
 use super::InventorySlot;
 
 pub(super) fn navigate(
     keyboard: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
+    gamepad: ActiveGamepad,
     slots: Query<(Entity, &InventorySlot, &TabIndex)>,
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,
@@ -19,9 +21,7 @@ pub(super) fn navigate(
         (KeyCode::ArrowRight, GamepadButton::DPadRight, IVec2::X),
     ]
     .into_iter()
-    .filter(|&(key, button, _)| {
-        keyboard.just_pressed(key) || gamepads.iter().any(|pad| pad.just_pressed(button))
-    });
+    .filter(|&(key, button, _)| keyboard.just_pressed(key) || gamepad.just_pressed(button));
     let Some((_, _, direction)) = directions.next() else {
         return;
     };
@@ -86,7 +86,8 @@ mod tests {
     #[test]
     fn arrows_follow_rows_and_cross_to_the_other_panel_at_the_edge() {
         let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>()
+        app.add_plugins(crate::controls::ControlsPlugin)
+            .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<InputFocus>()
             .init_resource::<InputFocusVisible>()
             .add_systems(Update, navigate);

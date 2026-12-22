@@ -1,8 +1,4 @@
-use bevy::{
-    asset::{LoadState, RecursiveDependencyLoadState},
-    prelude::*,
-    world_serialization::WorldAsset,
-};
+use bevy::prelude::*;
 
 use crate::gameplay::{
     factory::{
@@ -10,74 +6,17 @@ use crate::gameplay::{
         logistics::belts::{ConveyorBelt, ConveyorSegment},
         storage::chest,
     },
+    player::PlayerAim,
     world::{
-        grid::{CELL_SIZE, GridPlacement, GridRayHit, WorldGrid},
+        grid::{GridPlacement, WorldGrid},
         spawning::BuildArea,
     },
 };
 
-use super::{BuildKind, placement::selected_placement};
-
-#[derive(Resource)]
-pub(crate) struct BuildingModels {
-    conveyor_single: Handle<WorldAsset>,
-    conveyor_start: Handle<WorldAsset>,
-    conveyor_middle: Handle<WorldAsset>,
-    conveyor_end: Handle<WorldAsset>,
-    chest: Handle<WorldAsset>,
-    collector: Handle<WorldAsset>,
-    wood_cube_mesh: Handle<Mesh>,
-    wood_cube_material: Handle<StandardMaterial>,
-}
-
-impl BuildingModels {
-    pub(crate) fn scenes_for_warmup(
-        &self,
-    ) -> impl IntoIterator<Item = (BuildKind, Handle<WorldAsset>)> {
-        [
-            (BuildKind::Conveyor, self.conveyor_single.clone()),
-            (BuildKind::Conveyor, self.conveyor_start.clone()),
-            (BuildKind::Conveyor, self.conveyor_middle.clone()),
-            (BuildKind::Conveyor, self.conveyor_end.clone()),
-            (BuildKind::Chest, self.chest.clone()),
-            (BuildKind::Collector, self.collector.clone()),
-        ]
-    }
-
-    pub(crate) fn conveyor(&self, segment: ConveyorSegment) -> Handle<WorldAsset> {
-        match segment {
-            ConveyorSegment::Single => self.conveyor_single.clone(),
-            ConveyorSegment::Start => self.conveyor_start.clone(),
-            ConveyorSegment::Middle => self.conveyor_middle.clone(),
-            ConveyorSegment::End => self.conveyor_end.clone(),
-        }
-    }
-}
-
-pub(super) fn load_building_models(
-    mut commands: Commands,
-    assets: Res<AssetServer>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let load_scene = |path: &'static str| assets.load(GltfAssetLabel::Scene(0).from_asset(path));
-    commands.insert_resource(BuildingModels {
-        conveyor_single: load_scene(ConveyorSegment::Single.model_path()),
-        conveyor_start: load_scene(ConveyorSegment::Start.model_path()),
-        conveyor_middle: load_scene(ConveyorSegment::Middle.model_path()),
-        conveyor_end: load_scene(ConveyorSegment::End.model_path()),
-        chest: load_scene("models/final/cozy_storage_chest.glb"),
-        collector: load_scene(
-            "models/final/factory/logistics/collectors/wooden_belt_collector/wooden_belt_collector.glb",
-        ),
-        wood_cube_mesh: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
-        wood_cube_material: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.50, 0.25, 0.10),
-            perceptual_roughness: 0.9,
-            ..default()
-        }),
-    });
-}
+use super::{
+    BuildKind,
+    placement::{demolition_target, selected_placement, target_from_aim},
+};
 
 #[derive(Message)]
 pub(super) struct BeltTopologyChanged {
@@ -86,51 +25,38 @@ pub(super) struct BeltTopologyChanged {
 }
 
 pub(super) fn update_conveyor_segments(
-    mut commands: Commands,
     grid: Res<WorldGrid>,
-    models: Res<BuildingModels>,
     mut changes: MessageReader<BeltTopologyChanged>,
-    mut belts: ParamSet<(
-        Query<(Entity, &GridPlacement, &ConveyorBelt)>,
-        Query<&mut ConveyorBelt>,
-    )>,
+    mut belts: Query<(&GridPlacement, &mut ConveyorBelt)>,
 ) {
     for &BeltTopologyChanged { cell, direction } in changes.read() {
         let delta = IVec3::new(direction.x, 0, direction.y);
         let cell = cell.as_ivec3();
-        let affected = {
-            let belt_query = belts.p0();
-            [cell - delta, cell, cell + delta]
-                .map(|neighbor| matching_belt_at(&grid, &belt_query, neighbor, direction))
-        };
+        let affected = [cell - delta, cell, cell + delta]
+            .map(|neighbor| matching_belt_at(&grid, &belts, neighbor, direction));
 
         for target in affected.into_iter().flatten() {
             let (current_segment, next_segment) = {
-                let belt_query = belts.p0();
-                let Ok((_, placement, belt)) = belt_query.get(target) else {
+                let Ok((placement, belt)) = belts.get(target) else {
                     continue;
                 };
                 let cell = placement.occupied_cells()[0];
                 let direction = belt.direction_xz;
                 let delta = IVec3::new(direction.x, 0, direction.y);
                 let has_previous =
-                    matching_belt_at(&grid, &belt_query, cell.as_ivec3() - delta, direction)
-                        .is_some();
+                    matching_belt_at(&grid, &belts, cell.as_ivec3() - delta, direction).is_some();
                 let has_next =
-                    matching_belt_at(&grid, &belt_query, cell.as_ivec3() + delta, direction)
-                        .is_some();
+                    matching_belt_at(&grid, &belts, cell.as_ivec3() + delta, direction).is_some();
                 (
                     belt.segment,
                     ConveyorSegment::from_connections(has_previous, has_next),
                 )
             };
             if current_segment != next_segment {
-                if let Ok(mut belt) = belts.p1().get_mut(target) {
-                    belt.segment = next_segment;
-                }
-                commands
-                    .entity(target)
-                    .insert(PendingBuildingModel(models.conveyor(next_segment)));
+                let Ok((_, mut belt)) = belts.get_mut(target) else {
+                    continue;
+                };
+                belt.segment = next_segment;
             }
         }
     }
@@ -138,7 +64,7 @@ pub(super) fn update_conveyor_segments(
 
 fn matching_belt_at(
     grid: &WorldGrid,
-    belts: &Query<'_, '_, (Entity, &GridPlacement, &ConveyorBelt)>,
+    belts: &Query<'_, '_, (&GridPlacement, &mut ConveyorBelt)>,
     cell: IVec3,
     direction: IVec2,
 ) -> Option<Entity> {
@@ -148,43 +74,13 @@ fn matching_belt_at(
     grid.entity_at(cell.as_uvec3()).filter(|&entity| {
         belts
             .get(entity)
-            .is_ok_and(|(_, _, belt)| belt.direction_xz == direction)
+            .is_ok_and(|(_, belt)| belt.direction_xz == direction)
     })
-}
-
-#[derive(Component)]
-pub(super) struct PendingBuildingModel(Handle<WorldAsset>);
-
-pub(super) fn attach_loaded_models(
-    mut commands: Commands,
-    assets: Res<AssetServer>,
-    pending: Query<(Entity, &PendingBuildingModel)>,
-) {
-    for (entity, model) in &pending {
-        match assets.get_load_states(model.0.id()) {
-            Some((LoadState::Loaded, _, RecursiveDependencyLoadState::Loaded)) => {
-                commands
-                    .entity(entity)
-                    .insert(WorldAssetRoot(model.0.clone()))
-                    .remove::<PendingBuildingModel>();
-            }
-            Some((LoadState::Failed(error), _, _))
-            | Some((_, _, RecursiveDependencyLoadState::Failed(error))) => {
-                warn!(
-                    "Não foi possível carregar o modelo {:?}: {error}",
-                    model.0.path()
-                );
-                commands.entity(entity).despawn();
-            }
-            _ => {}
-        }
-    }
 }
 
 #[derive(Event)]
 pub(crate) struct PlaceBuilding {
     pub(crate) builder: Entity,
-    pub(crate) target: GridRayHit,
     pub(crate) kind: BuildKind,
     pub(crate) quarter_turns: u8,
 }
@@ -192,17 +88,19 @@ pub(crate) struct PlaceBuilding {
 pub(super) fn place_building(
     request: On<PlaceBuilding>,
     mut commands: Commands,
-    models: Res<BuildingModels>,
     mut grid: ResMut<WorldGrid>,
     area: Option<Res<BuildArea>>,
-    bodies: Query<(), With<Transform>>,
+    builders: Query<(&Transform, &PlayerAim)>,
     mut changes: MessageWriter<BeltTopologyChanged>,
 ) {
-    let Some(area) = area.filter(|_| bodies.contains(request.builder)) else {
+    let (Some(area), Ok((body, aim))) = (area, builders.get(request.builder)) else {
         return;
     };
-    let Some((footprint, pose)) =
-        selected_placement(request.kind, request.quarter_turns, request.target)
+    let (origin, direction) = aim.ray(body);
+    let Some(target) = target_from_aim(&grid, origin, direction) else {
+        return;
+    };
+    let Some((footprint, pose)) = selected_placement(request.kind, request.quarter_turns, target)
     else {
         return;
     };
@@ -228,54 +126,42 @@ pub(super) fn place_building(
                 cell: pose.start,
                 direction: belt.direction_xz,
             });
-            building.insert((
-                belt,
-                PendingBuildingModel(models.conveyor(ConveyorSegment::Single)),
-            ));
+            building.insert(belt);
         }
         BuildKind::Chest => {
             building.insert((
                 chest::StorageChest,
                 Inventory::with_slots(chest::SLOT_COUNT),
-                PendingBuildingModel(models.chest.clone()),
             ));
         }
-        BuildKind::Collector => {
-            building.insert(PendingBuildingModel(models.collector.clone()));
-        }
-        BuildKind::WoodCube => {
-            let mut transform = pose.transform(footprint);
-            transform.translation.y += CELL_SIZE * 0.5;
-            building.insert((
-                transform,
-                Mesh3d(models.wood_cube_mesh.clone()),
-                MeshMaterial3d(models.wood_cube_material.clone()),
-            ));
-        }
+        BuildKind::Collector | BuildKind::WoodCube => {}
     }
 }
 
 #[derive(Event)]
 pub(crate) struct RemoveBuilding {
     pub(crate) builder: Entity,
-    pub(crate) target: GridRayHit,
 }
 
 pub(super) fn remove_building(
     request: On<RemoveBuilding>,
     mut commands: Commands,
     grid: Res<WorldGrid>,
-    builders: Query<(), With<Inventory>>,
+    builders: Query<(&Transform, &PlayerAim)>,
     buildings: Query<(&BuildKind, &GridPlacement, Option<&Inventory>)>,
     belts: Query<&ConveyorBelt>,
     mut changes: MessageWriter<BeltTopologyChanged>,
 ) {
-    let Some(entity) = request.target.entity else {
+    let Ok((body, aim)) = builders.get(request.builder) else {
         return;
     };
-    if !builders.contains(request.builder) || grid.entity_at(request.target.cell) != Some(entity) {
+    let (origin, direction) = aim.ray(body);
+    let Some(target) = demolition_target(&grid, origin, direction) else {
         return;
-    }
+    };
+    let Some(entity) = target.entity else {
+        return;
+    };
     let Ok((kind, placement, inventory)) = buildings.get(entity) else {
         return;
     };
@@ -293,9 +179,113 @@ pub(super) fn remove_building(
 
     if let Ok(belt) = belts.get(entity) {
         changes.write(BeltTopologyChanged {
-            cell: request.target.cell,
+            cell: target.cell,
             direction: belt.direction_xz,
         });
     }
     commands.entity(entity).despawn();
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    pub(crate) fn construction_app() -> (App, Entity) {
+        let mut app = App::new();
+        app.init_resource::<WorldGrid>()
+            .add_plugins(crate::gameplay::building::plugin);
+        let world = app.world_mut();
+        let area = world.spawn_empty().id();
+        world.insert_resource(BuildArea(area));
+        let mut aim = PlayerAim::default();
+        aim.pitch = -std::f32::consts::FRAC_PI_2;
+        let builder = world.spawn((Transform::default(), aim)).id();
+        (app, builder)
+    }
+
+    #[test]
+    fn placement_validates_the_builder_and_creates_inventory_without_assets() {
+        let (mut app, builder) = construction_app();
+        let world = app.world_mut();
+        let non_player = world.spawn(Transform::from_xyz(0.5, 0.0, 0.5)).id();
+        let cell = UVec3::new(16, 0, 16);
+        let place = |world: &mut World, builder| {
+            world.trigger(PlaceBuilding {
+                builder,
+                kind: BuildKind::Chest,
+                quarter_turns: 0,
+            });
+            world.flush();
+        };
+
+        place(world, non_player);
+        world.get_mut::<Transform>(builder).unwrap().translation = Vec3::new(0.5, 8.0, 0.5);
+        place(world, builder);
+        assert_eq!(world.resource::<WorldGrid>().entity_at(cell), None);
+
+        world.get_mut::<Transform>(builder).unwrap().translation.y = 0.0;
+        place(world, builder);
+        let chest = world.resource::<WorldGrid>().entity_at(cell).unwrap();
+        assert!(world.get::<chest::StorageChest>(chest).is_some());
+        assert_eq!(
+            world.get::<Inventory>(chest).unwrap().slot_count(),
+            chest::SLOT_COUNT
+        );
+        assert!(world.get::<Children>(chest).is_none());
+    }
+
+    #[test]
+    fn conveyor_segments_update_when_placing_and_demolishing() {
+        use ConveyorSegment::{End, Middle, Single, Start};
+
+        let (mut app, builder) = construction_app();
+        let aim_at = |app: &mut App, cell: UVec3| {
+            app.world_mut()
+                .get_mut::<Transform>(builder)
+                .unwrap()
+                .translation = Vec3::new(cell.x as f32 - 15.5, 0.0, cell.z as f32 - 15.5);
+        };
+        let place = |app: &mut App, cell, quarter_turns| {
+            aim_at(app, cell);
+            app.world_mut().trigger(PlaceBuilding {
+                builder,
+                kind: BuildKind::Conveyor,
+                quarter_turns,
+            });
+            app.update();
+            app.world().resource::<WorldGrid>().entity_at(cell).unwrap()
+        };
+        let segment = |app: &App, entity| app.world().get::<ConveyorBelt>(entity).unwrap().segment;
+
+        let first_cell = UVec3::new(16, 0, 16);
+        let middle_cell = first_cell + UVec3::X;
+        let last_cell = middle_cell + UVec3::X;
+        let perpendicular_cell = last_cell + UVec3::X;
+
+        let first = place(&mut app, first_cell, 0);
+        assert_eq!(segment(&app, first), Single);
+        let middle = place(&mut app, middle_cell, 0);
+        assert_eq!([segment(&app, first), segment(&app, middle)], [Start, End]);
+        let last = place(&mut app, last_cell, 0);
+        let perpendicular = place(&mut app, perpendicular_cell, 1);
+        assert_eq!(
+            [first, middle, last, perpendicular].map(|entity| segment(&app, entity)),
+            [Start, Middle, End, Single],
+        );
+
+        aim_at(&mut app, middle_cell);
+        app.world_mut().trigger(RemoveBuilding { builder });
+        app.update();
+
+        let grid = app.world().resource::<WorldGrid>();
+        assert!(app.world().get_entity(middle).is_err());
+        assert_eq!(grid.entity_at(middle_cell), None);
+        for (cell, entity) in [
+            (first_cell, first),
+            (last_cell, last),
+            (perpendicular_cell, perpendicular),
+        ] {
+            assert_eq!(grid.entity_at(cell), Some(entity));
+            assert_eq!(segment(&app, entity), Single);
+        }
+    }
 }

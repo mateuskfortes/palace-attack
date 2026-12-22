@@ -4,6 +4,8 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryWindow},
 };
 
+use crate::controls::{ActiveGamepad, set_cursor_captured};
+
 use super::{LocalSession, LookSensitivity};
 
 const MOUSE_SENSITIVITY: f32 = 0.0025;
@@ -35,48 +37,34 @@ fn gamepad_look(right_stick: Vec2) -> Vec2 {
     apply_deadzone(Vec2::new(right_stick.x, -right_stick.y))
 }
 
-pub(super) fn capture_cursor(mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>) {
-    cursor.grab_mode = CursorGrabMode::Locked;
-    cursor.visible = false;
-}
-
-pub(super) fn release_cursor(mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>) {
-    cursor.grab_mode = CursorGrabMode::None;
-    cursor.visible = true;
-}
-
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep input devices, window focus and player state explicit at the system boundary"
+)]
 pub(super) fn read_controls(
     keyboard: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mouse_motion: Res<AccumulatedMouseMotion>,
     time: Res<Time>,
-    gamepads: Query<&Gamepad>,
+    gamepad: ActiveGamepad,
     window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     local: Res<LocalSession>,
     mut players: Query<&mut LocalInput>,
     sensitivity: Res<LookSensitivity>,
 ) {
-    let (window, mut cursor) = window.into_inner();
+    let (window, cursor) = window.into_inner();
     let was_captured = cursor.grab_mode != CursorGrabMode::None;
     let captured = window.focused
         && !keyboard.just_pressed(KeyCode::Escape)
         && (was_captured || mouse.just_pressed(MouseButton::Left));
 
-    let grab_mode = if captured {
-        CursorGrabMode::Locked
-    } else {
-        CursorGrabMode::None
-    };
-    if cursor.grab_mode != grab_mode || cursor.visible == captured {
-        cursor.grab_mode = grab_mode;
-        cursor.visible = !captured;
-    }
+    set_cursor_captured(cursor, captured);
 
     let accepts_keyboard = was_captured && captured;
     let axis = |positive, negative| {
         f32::from(keyboard.pressed(positive)) - f32::from(keyboard.pressed(negative))
     };
-    let gamepad = gamepads.iter().next();
+    let gamepad = gamepad.get();
     let Ok(mut input) = players.get_mut(local.player) else {
         return;
     };

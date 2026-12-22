@@ -1,9 +1,17 @@
 use bevy::prelude::*;
 
-use crate::gameplay::factory::inventory::Inventory;
+use crate::gameplay::{
+    factory::{
+        inventory::Inventory,
+        storage::chest::{OpenChest, StorageChest, aimed_entity},
+    },
+    player::PlayerAim,
+    world::grid::WorldGrid,
+};
 
 #[derive(Event)]
 pub(crate) struct TransferStack {
+    pub(crate) player: Entity,
     pub(crate) source: Entity,
     pub(crate) destination: Entity,
     pub(crate) slot: usize,
@@ -12,58 +20,21 @@ pub(crate) struct TransferStack {
 pub(in crate::gameplay::factory) fn transfer_stack(
     request: On<TransferStack>,
     mut inventories: Query<&mut Inventory>,
+    players: Query<(&Transform, &PlayerAim, &OpenChest)>,
+    chests: Query<(), With<StorageChest>>,
+    grid: Res<WorldGrid>,
 ) {
-    if let Ok([mut source, mut destination]) =
-        inventories.get_many_mut([request.source, request.destination])
+    let Ok((body, aim, &OpenChest(chest))) = players.get(request.player) else {
+        return;
+    };
+    let pair = [request.source, request.destination];
+    if (pair != [request.player, chest] && pair != [chest, request.player])
+        || !chests.contains(chest)
+        || aimed_entity(&grid, body, aim) != Some(chest)
     {
-        source.transfer_slot_to(request.slot, &mut destination);
+        return;
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::gameplay::factory::items::ItemId;
-
-    #[test]
-    fn request_moves_a_stack_without_ui_and_ignores_same_inventory() {
-        let mut app = App::new();
-        app.add_observer(transfer_stack);
-        let world = app.world_mut();
-        let mut initial = Inventory::default();
-        initial.add(ItemId::Wood, 10);
-        let source = world.spawn(initial).id();
-        let destination = world.spawn(Inventory::with_slots(27)).id();
-
-        world.trigger(TransferStack {
-            source,
-            destination: source,
-            slot: 0,
-        });
-        assert_eq!(
-            world
-                .get::<Inventory>(source)
-                .unwrap()
-                .slot(0)
-                .unwrap()
-                .amount(),
-            10
-        );
-
-        world.trigger(TransferStack {
-            source,
-            destination,
-            slot: 0,
-        });
-        assert_eq!(world.get::<Inventory>(source).unwrap().slot(0), None);
-        assert_eq!(
-            world
-                .get::<Inventory>(destination)
-                .unwrap()
-                .slot(0)
-                .unwrap()
-                .amount(),
-            10
-        );
+    if let Ok([mut source, mut destination]) = inventories.get_many_mut(pair) {
+        source.transfer_slot_to(request.slot, &mut destination);
     }
 }

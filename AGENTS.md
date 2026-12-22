@@ -86,6 +86,7 @@ docs/
 src/
 ├── main.rs
 ├── app.rs
+├── controls.rs
 ├── game.rs
 ├── asset_tracking.rs
 ├── audio.rs
@@ -104,13 +105,14 @@ src/
 │   │   ├── layout.rs
 │   │   └── navigation.rs
 │   ├── in_game.rs
+│   ├── in_game_overlay.rs
 │   ├── in_game/
 │   │   ├── build_controls.rs
+│   │   ├── building_models.rs
 │   │   └── conveyor_animation.rs
 │   ├── loading.rs
-│   ├── loading/
-│   │   └── stage.rs
-│   └── pause_menu.rs
+│   └── loading/
+│       └── stage.rs
 ├── ui.rs
 ├── ui/
 │   ├── hud.rs
@@ -122,6 +124,7 @@ src/
 │   └── notifications.rs
 ├── gameplay.rs
 └── gameplay/
+    ├── collision.rs
     ├── player.rs
     ├── player/
     │   ├── input.rs
@@ -187,8 +190,8 @@ tests/
 - Agrupe sistemas relacionados à mesma mecânica. Separe componentes, recursos ou sistemas em arquivos próprios quando isso melhorar a navegação, sem criar arquivos genéricos por obrigação.
 - `screens/settings.rs` compõe as abas de configuração; implemente cada categoria em `screens/settings/<categoria>.rs` e mantenha seus valores de runtime fora da apresentação.
 - Organize a fábrica por mecânica, não por item individual. `factory/items.rs` define identidade, pilhas e definições compartilhadas; `factory/items/catalog.rs` consulta o catálogo de itens. Inventários ficam em `inventory.rs`; armazenamento e baús em `storage/`; transporte, esteiras, conectores e transferências em `logistics/`. Receitas e máquinas ficam nos módulos próprios de produção.
-- O inventário do jogador tem 9 slots e o baú tem 27. Ambos usam o componente `Inventory`; cada slot comporta uma pilha de um tipo de item e o limite vem do catálogo. A UI solicita transferências por `TransferStack`. O sistema em `gameplay/factory/logistics/transfer.rs` executa a transferência usando as regras de pilha de `gameplay/factory/inventory.rs`.
-- Construções da fábrica usam as regras compartilhadas de colocação e validação em `building/`. Módulos de armazenamento e logística definem o comportamento específico do baú, da esteira e do conector, sem duplicar o índice da grade. A interface envia `PlaceBuilding`, e a colocação acontece em `gameplay/building/construction.rs`. O componente `ConveyorBelt` guarda direção e segmento; esteiras retas na mesma direção usam os modelos `conveyor_single`, `conveyor_start`, `conveyor_middle` e `conveyor_end` conforme as células vizinhas imediatas. A borracha cabe no footprint; o conjunto visual da junção fica centrado na borda e pode atravessá-la. A animação toca todos os clipes daquele GLB.
+- O inventário do jogador tem 9 slots e o baú tem 27. Ambos usam o componente `Inventory`; cada slot comporta uma pilha de um tipo de item e o limite vem do catálogo. A UI solicita transferências por `TransferStack`. O sistema em `gameplay/factory/logistics/transfer.rs` confere se o pedido envolve o inventário do jogador indicado e o baú que ele abriu e ainda alcança pela mira. A transferência usa as regras de pilha de `gameplay/factory/inventory.rs`.
+- Construções da fábrica usam as regras compartilhadas de colocação e validação em `building/`. Módulos de armazenamento e logística definem o comportamento específico do baú, da esteira e do conector, sem duplicar o índice da grade. A interface solicita colocação e demolição com `PlaceBuilding` e `RemoveBuilding`. A simulação calcula o alvo a partir da posição e da mira do jogador indicado no comando em `gameplay/building/construction.rs`. A colocação e a topologia funcionam sem recursos visuais. `screens/in_game/building_models.rs` observa o tipo da construção e o segmento da esteira para anexar os modelos. O componente `ConveyorBelt` guarda direção e segmento; esteiras retas na mesma direção usam os modelos `conveyor_single`, `conveyor_start`, `conveyor_middle` e `conveyor_end` conforme as células vizinhas imediatas. A borracha cabe no footprint; o conjunto visual da junção fica centrado na borda e pode atravessá-la. A animação toca todos os clipes daquele GLB.
 - Mantenha módulos privados por padrão e exponha apenas o necessário entre funcionalidades.
 - Agrupe assets por tipo e dados de jogo por domínio em `assets/data/`.
 - Mantenha o primeiro nível de `assets/` organizado por tipo (`models`, `textures`, `ui`, `audio`, `materials`, `scenes` e `data`). Dentro de cada tipo, organize por domínio e categoria para que pastas únicas não acumulem milhares de arquivos.
@@ -202,11 +205,14 @@ tests/
 - Modelos colocados em uma célula devem manter a geometria visual dentro dos limites XZ do footprint, exceto os detalhes da junção entre esteiras alinhadas. A engrenagem e o apoio da junção devem ficar centrados na borda compartilhada e podem cruzar visualmente para a célula vizinha; o footprint lógico continua ocupando uma célula e só um segmento fornece cada junção.
 - A colocação mira a face de uma construção ou a superfície do terreno e encaixa o volume na grade. A mira de construção alcança 8 m. Perto da horizontal, se a mira não atingir uma construção diretamente, procure a face superior mais alta abaixo do ponto final do raio. Mire para baixo para construir no piso. A mira da esteira usa a altura visível do modelo, enquanto a ocupação e o apoio usam células inteiras. F3 mostra a fatia Y apontada pela prévia e os volumes ocupados.
 - As construções atuais selecionáveis são esteira, baú, coletor e cubo de madeira. O cubo ocupa 1×1×1 célula e usa malha/material do Bevy, sem arquivo de modelo.
+- O cenário registra seu perímetro de colisão em `gameplay/collision.rs`. A movimentação usa o raio horizontal do jogador para deslizar nas bordas.
 - Cada construção define os pontos inferiores que precisam de apoio e se pode apoiar construções. Por enquanto, esteira, coletor e baú exigem apoio; todas as células inferiores do baú precisam de apoio. O cubo de madeira ocupa 1×1×1 m e apoia construções pela célula acima; as demais construções não apoiam outras. O terreno apoia construções em células planas na altura exata da base. A malha, a caminhada e a mira usam as mesmas amostras de altura de 1 m, compartilhadas entre os chunks. Superfícies fixas adicionais podem usar `WalkableSurface`; construções não são caminháveis nesta etapa.
-- Toda ação de construção disponível por teclado também deve ser acessível no controle Xbox. Na tela de jogo, Q seleciona construção e E seleciona demolição. LB/RB percorrem as ferramentas. Clique esquerdo, C ou RT usam a ferramenta ativa. Teclas 1–4 e D-pad esquerdo/direito selecionam a peça, e R ou B gira. Exiba os atalhos na interface. A barra envia `PlaceBuilding` ou `RemoveBuilding`; a simulação mantém a construção gratuita por enquanto. A demolição exige mira direta, impede a remoção de baús com itens ou de peças que sustentam outras e atualiza as junções das esteiras vizinhas.
-- Aqueça os modelos de construção em `Screen::Loading`, antes de gerar a partida. Use os handles já registrados em `BuildingModels` e processe lotes limitados em uma câmera com textura e camada de renderização próprias. A cena temporária usa apenas componentes visuais e não registra entidades na grade. Mantenha as opções de renderização compatíveis com as da câmera de jogo.
+- Use o controle ativo de `controls.rs` para ler botões e analógicos na partida e nos menus. Mantenha a seleção enquanto o dispositivo estiver conectado e escolha outro disponível na desconexão. Cada tela decide quais ações estão disponíveis no seu contexto e quando capturar ou liberar o cursor. A configuração do cursor da janela principal fica em `controls.rs`.
+- Toda ação de construção disponível por teclado também deve ser acessível no controle Xbox. Na tela de jogo, Q seleciona construção e E seleciona demolição. LB/RB percorrem as ferramentas. Clique esquerdo, C ou RT usam a ferramenta ativa. A rodinha e o D-pad esquerdo/direito percorrem a mesma lista de peças exibida na barra. R ou B gira a peça. Exiba os atalhos na interface. A barra envia `PlaceBuilding` ou `RemoveBuilding`; a simulação mantém a construção gratuita por enquanto. A demolição exige mira direta, impede a remoção de baús com itens ou de peças que sustentam outras e atualiza as junções das esteiras vizinhas.
+- Aqueça os modelos de construção em `Screen::Loading`, antes de gerar a partida. Use os handles já registrados em `BuildingModels` e processe lotes limitados em uma câmera com textura e camada de renderização próprias. A cena temporária usa apenas componentes visuais e não registra entidades na grade. Separe os modelos e enquadre a câmera usando os limites das malhas transformadas de cada lote. Mantenha as opções de renderização compatíveis com as da câmera de jogo.
 - Os itens iniciais de teste ficam em `gameplay/player/debug_inventory.rs` e são aplicados apenas quando `debug_assertions` está ativo. No perfil release padrão, o jogador começa com o inventário vazio.
 - O inventário abre com I ou Y e fecha com I, Y ou B. D-pad e setas navegam por linha e coluna. Na troca com um baú, esquerda e direita atravessam para o painel vizinho na borda da grade.
+- Mantenha os atalhos e as transições de tela na entrada local e na UI. Os módulos de simulação recebem comandos por entidade e aplicam as regras de jogo sem consultar teclado, controle, sessão local ou estado de tela. `screens/in_game_overlay.rs` decide as transições entre jogo, inventário, baú e Configurações. O atalho de Configurações tem prioridade sobre os atalhos de inventário e baú no mesmo quadro. Para baús, o módulo envia `ChestInteraction`. O armazenamento verifica alcance e mira, registra ou encerra `OpenChest` no jogador, e a UI acompanha esse acesso.
 - Mire para um baú próximo e use F ou X para abrir e fechar. Clique ou Enter/A transfere a pilha selecionada; pilhas que não couberem ficam parcialmente no inventário de origem.
 - Teste regras determinísticas de fábrica e combate sem depender da renderização. Coloque testes de integração em `tests/` e testes menores junto do módulo correspondente.
 - Comece com um pacote Cargo. Só introduza um workspace ou crates separados quando houver uma fronteira concreta de compilação ou dependência.

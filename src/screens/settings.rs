@@ -8,10 +8,14 @@ use bevy::{
     ui_widgets::Activate,
 };
 
-use crate::gameplay::player::LookSensitivity;
+use crate::{
+    controls::{ActiveGamepad, SelectGamepad},
+    gameplay::player::LookSensitivity,
+};
 
 use super::{
     InGameOverlay, Screen, ScreenRoot,
+    in_game_overlay::ResumeGame,
     menu_button::{MenuButton, menu_button},
     palette,
 };
@@ -65,14 +69,26 @@ impl Plugin for SettingsPlugin {
                 OnEnter(InGameOverlay::Settings),
                 layout::spawn_pause_settings,
             )
-            .add_systems(PreUpdate, navigation::switch_tab.run_if(settings_menu_open))
             .add_systems(
                 PreUpdate,
-                navigation::navigate_settings.run_if(settings_menu_open),
+                navigation::switch_tab
+                    .after(SelectGamepad)
+                    .run_if(settings_menu_open),
+            )
+            .add_systems(
+                PreUpdate,
+                navigation::navigate_settings
+                    .after(SelectGamepad)
+                    .run_if(settings_menu_open),
             )
             .add_systems(
                 Update,
-                (sync_tabs, sync_setting_focus, controls::sync_values),
+                (
+                    sync_tabs,
+                    focus_active_tab,
+                    sync_setting_focus.after(focus_active_tab),
+                    controls::sync_values,
+                ),
             )
             .add_systems(
                 Update,
@@ -120,13 +136,9 @@ fn activate_setting(
 
 fn sync_tabs(
     active: Res<ActiveTab>,
-    mut focus: ResMut<InputFocus>,
-    mut focus_visible: ResMut<InputFocusVisible>,
     mut buttons: Query<(&SettingsTabButton, &Children, &mut MenuButton)>,
     mut button_text: Query<&mut TextColor>,
     mut pages: Query<(&SettingsTabPage, &mut Node)>,
-    page_actions: Query<(Entity, &SettingsPageAction, &TabIndex)>,
-    exit_buttons: Query<Entity, With<SettingsExitButton>>,
 ) {
     if !active.is_changed() {
         return;
@@ -155,6 +167,18 @@ fn sync_tabs(
         } else {
             Display::None
         };
+    }
+}
+
+fn focus_active_tab(
+    active: Res<ActiveTab>,
+    mut focus: ResMut<InputFocus>,
+    mut focus_visible: ResMut<InputFocusVisible>,
+    page_actions: Query<(Entity, &SettingsPageAction, &TabIndex)>,
+    exit_buttons: Query<Entity, With<SettingsExitButton>>,
+) {
+    if !active.is_changed() {
+        return;
     }
     let first_setting = page_actions
         .iter()
@@ -185,26 +209,26 @@ fn exit_settings(
     event: On<Activate>,
     buttons: Query<&SettingsExitButton>,
     mut screen: ResMut<NextState<Screen>>,
-    mut overlay: ResMut<NextState<InGameOverlay>>,
+    mut resume: MessageWriter<ResumeGame>,
 ) {
     let Ok(exit) = buttons.get(event.entity) else {
         return;
     };
     match exit.0 {
         SettingsOrigin::MainMenu => screen.set(Screen::MainMenu),
-        SettingsOrigin::ResumeGame => overlay.set(InGameOverlay::Playing),
+        SettingsOrigin::ResumeGame => {
+            resume.write(ResumeGame);
+        }
     }
 }
 
 fn close_menu_settings(
     keyboard: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
+    gamepad: ActiveGamepad,
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let escape = keyboard.just_pressed(KeyCode::Escape);
-    let back = gamepads
-        .iter()
-        .any(|gamepad| gamepad.just_pressed(GamepadButton::East));
+    let back = gamepad.just_pressed(GamepadButton::East);
     if escape || back {
         screen.set(Screen::MainMenu);
     }

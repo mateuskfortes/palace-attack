@@ -122,10 +122,6 @@ impl Footprint {
         self.size
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "o tamanho métrico é usado pelos testes da grade")
-    )]
     pub(crate) fn world_size(&self) -> Vec3 {
         self.size.as_vec3() * CELL_SIZE
     }

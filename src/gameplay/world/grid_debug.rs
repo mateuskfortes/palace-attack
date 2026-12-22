@@ -1,5 +1,7 @@
 use bevy::prelude::*;
 
+use crate::controls::ActiveGamepad;
+
 use super::{
     chunks::CHUNK_SIDE,
     grid::{CELL_SIZE, GRID_SIDE, GRID_WIDTH, GridDebugLayer, GridPlacement},
@@ -10,14 +12,10 @@ pub(super) struct GridDebug(bool);
 
 pub(super) fn toggle(
     keys: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
+    gamepad: ActiveGamepad,
     mut debug: ResMut<GridDebug>,
 ) {
-    if keys.just_pressed(KeyCode::F3)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::Select))
-    {
+    if keys.just_pressed(KeyCode::F3) || gamepad.just_pressed(GamepadButton::Select) {
         debug.0 = !debug.0;
     }
 }

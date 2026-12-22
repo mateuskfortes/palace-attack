@@ -5,12 +5,12 @@ use bevy::{
     prelude::*,
     render::{ExtractSchedule, MainWorld, RenderApp, render_resource::PipelineCache},
     ui::IsDefaultUiCamera,
-    world_serialization::{WorldAsset, WorldAssetRoot},
+    world_serialization::WorldAsset,
 };
 
-use crate::gameplay::building::{BuildKind, BuildingModels};
+use crate::gameplay::building::BuildKind;
 
-use super::{Screen, palette};
+use super::{Screen, in_game::BuildingModels, palette};
 
 mod stage;
 pub(super) use stage::WarmupConveyor;
@@ -53,11 +53,53 @@ fn read_pipeline_queue(mut main: ResMut<MainWorld>, cache: Res<PipelineCache>) {
 
 #[derive(Resource)]
 struct Warmup {
-    stage: Entity,
+    stage: stage::Stage,
+    progress: BatchProgress,
     remaining: VecDeque<(BuildKind, Handle<WorldAsset>)>,
     active: Vec<Entity>,
     started: Duration,
-    ready_frames: u8,
+}
+
+enum BatchProgress {
+    Loading,
+    Confirming(u8),
+}
+
+enum BatchReadiness {
+    Empty,
+    Pending,
+    Ready,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BatchAction {
+    Wait,
+    Frame,
+    Complete,
+}
+
+impl BatchProgress {
+    fn advance(&mut self, readiness: BatchReadiness, pipelines_idle: bool) -> BatchAction {
+        use BatchReadiness::{Empty, Pending, Ready};
+
+        match (self, readiness) {
+            (_, Empty) => BatchAction::Complete,
+            (Self::Loading, Pending) => BatchAction::Wait,
+            (Self::Loading, Ready) => BatchAction::Frame,
+            (Self::Confirming(frames), readiness) => {
+                *frames = if matches!(readiness, Ready) && pipelines_idle {
+                    *frames + 1
+                } else {
+                    0
+                };
+                if *frames >= CONFIRMATION_FRAMES {
+                    BatchAction::Complete
+                } else {
+                    BatchAction::Wait
+                }
+            }
+        }
+    }
 }
 
 fn start_loading(
@@ -77,13 +119,13 @@ fn start_loading(
 
     spawn_loading_screen(&mut commands, &assets);
     let stage = stage::spawn(&mut commands, &mut images);
-    let active = stage::spawn_batch(&mut commands, stage, &mut remaining);
+    let active = stage::spawn_batch(&mut commands, stage.root, &mut remaining);
     commands.insert_resource(Warmup {
         stage,
+        progress: BatchProgress::Loading,
         remaining,
         active,
         started: time.elapsed(),
-        ready_frames: 0,
     });
 }
 
@@ -93,7 +135,7 @@ fn advance_loading(
     time: Res<Time<Real>>,
     render: Res<RenderStatus>,
     warmup: Option<ResMut<Warmup>>,
-    models: Query<(&WorldAssetRoot, Has<stage::SceneReady>)>,
+    mut layout: stage::StageLayout,
     mut next: ResMut<NextState<Screen>>,
 ) {
     let Some(mut warmup) = warmup else { return };
@@ -103,9 +145,40 @@ fn advance_loading(
         return;
     }
 
+    let readiness = poll_batch(&mut commands, &assets, &layout, &mut warmup.active);
+    match warmup.progress.advance(readiness, render.pipelines_idle) {
+        BatchAction::Wait => return,
+        BatchAction::Frame => {
+            if layout.frame_batch(&warmup.stage, &warmup.active) {
+                warmup.progress = BatchProgress::Confirming(0);
+            }
+            return;
+        }
+        BatchAction::Complete => {}
+    }
+
+    for entity in warmup.active.drain(..) {
+        commands.entity(entity).despawn();
+    }
+    if warmup.remaining.is_empty() {
+        info!("Aquecimento dos modelos concluído.");
+        next.set(Screen::InGame);
+    } else {
+        warmup.progress = BatchProgress::Loading;
+        let root = warmup.stage.root;
+        warmup.active = stage::spawn_batch(&mut commands, root, &mut warmup.remaining);
+    }
+}
+
+fn poll_batch(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    layout: &stage::StageLayout,
+    active: &mut Vec<Entity>,
+) -> BatchReadiness {
     let mut all_ready = true;
-    warmup.active.retain(|&entity| {
-        let Ok((model, scene_ready)) = models.get(entity) else {
+    active.retain(|&entity| {
+        let Ok((model, scene_ready)) = layout.scenes.get(entity) else {
             return false;
         };
         match assets.get_load_states(model.0.id()) {
@@ -125,27 +198,12 @@ fn advance_loading(
             }
         }
     });
-
-    if !warmup.active.is_empty() {
-        warmup.ready_frames = if all_ready && render.pipelines_idle {
-            warmup.ready_frames + 1
-        } else {
-            0
-        };
-        if warmup.ready_frames < CONFIRMATION_FRAMES {
-            return;
-        }
-    }
-
-    for entity in warmup.active.drain(..) {
-        commands.entity(entity).despawn();
-    }
-    if warmup.remaining.is_empty() {
-        info!("Aquecimento dos modelos concluído.");
-        next.set(Screen::InGame);
+    if active.is_empty() {
+        BatchReadiness::Empty
+    } else if all_ready {
+        BatchReadiness::Ready
     } else {
-        warmup.ready_frames = 0;
-        warmup.active = stage::spawn_batch(&mut commands, warmup.stage, &mut warmup.remaining);
+        BatchReadiness::Pending
     }
 }
 
@@ -172,4 +230,39 @@ fn spawn_loading_screen(commands: &mut Commands, assets: &AssetServer) {
             },
             TextColor(palette::TEXT),
         ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_needs_framing_then_consecutive_ready_frames() {
+        use BatchAction::{Complete, Frame, Wait};
+        use BatchReadiness::{Pending, Ready};
+
+        let mut progress = BatchProgress::Loading;
+        assert_eq!(progress.advance(Pending, true), Wait);
+        assert_eq!(progress.advance(Ready, false), Frame);
+        assert_eq!(progress.advance(Ready, true), Frame);
+
+        progress = BatchProgress::Confirming(0);
+        assert_eq!(progress.advance(Ready, true), Wait);
+        assert_eq!(progress.advance(Pending, true), Wait);
+        assert_eq!(progress.advance(Ready, true), Wait);
+        assert_eq!(progress.advance(Ready, false), Wait);
+        for _ in 1..CONFIRMATION_FRAMES {
+            assert_eq!(progress.advance(Ready, true), Wait);
+        }
+        assert_eq!(progress.advance(Ready, true), Complete);
+    }
+
+    #[test]
+    fn batch_without_remaining_models_can_be_skipped() {
+        let mut progress = BatchProgress::Loading;
+        assert_eq!(
+            progress.advance(BatchReadiness::Empty, false),
+            BatchAction::Complete,
+        );
+    }
 }

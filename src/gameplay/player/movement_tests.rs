@@ -118,6 +118,9 @@ fn grounded_player_steps_onto_a_low_surface() {
         false,
     );
 
+    world.get_mut::<Transform>(player).unwrap().translation.x = -1.1;
+    world.get_mut::<LocalInput>(player).unwrap().movement = Vec2::X;
+
     step(&mut world);
 
     assert_eq!(world.get::<Transform>(player).unwrap().translation.y, 0.2);
@@ -152,4 +155,29 @@ fn jumping_player_lands_on_rising_terrain_between_frames() {
     let ground = -body.translation.z * 0.7;
     assert!(world.get::<VerticalMotion>(player).unwrap().grounded);
     assert!((body.translation.y - ground).abs() < 0.001);
+}
+
+#[test]
+fn player_slides_along_the_map_edge_and_stops_at_the_corner() {
+    let mut world = world();
+    add_surface(&mut world, 0.0, 32.0);
+    world.insert_resource(MovementBounds(Rect::from_corners(
+        Vec2::new(-2.0, -1.0),
+        Vec2::new(4.0, 3.0),
+    )));
+    let player = add_player(&mut world, 0.0, VerticalMotion::default(), false);
+    world.get_mut::<Transform>(player).unwrap().translation = Vec3::new(3.5, 0.0, 2.3);
+    world.get_mut::<LocalInput>(player).unwrap().movement = Vec2::new(1.0, -1.0).normalize();
+
+    step(&mut world);
+    let position = world.get::<Transform>(player).unwrap().translation;
+    assert_eq!(position.x, 4.0 - PLAYER_RADIUS);
+    assert!(position.z > 2.3 && position.z < 3.0 - PLAYER_RADIUS);
+
+    step(&mut world);
+    let position = world.get::<Transform>(player).unwrap().translation;
+    assert_eq!(
+        position.xz(),
+        Vec2::new(4.0 - PLAYER_RADIUS, 3.0 - PLAYER_RADIUS)
+    );
 }

@@ -13,7 +13,7 @@ const BUILD_REACH: f32 = 8.0;
 // Give controller and mouse aim about five degrees of tolerance around the horizon.
 const LEVEL_AIM_Y: f32 = 0.087;
 
-pub(crate) fn demolition_target(
+pub(super) fn demolition_target(
     grid: &WorldGrid,
     origin: Vec3,
     direction: Vec3,
@@ -56,17 +56,21 @@ static CHEST: LazyLock<Footprint> = LazyLock::new(|| {
         .expect("as quatro células da base do baú são pontos de apoio")
 });
 
+pub(crate) fn footprint_for(kind: BuildKind) -> &'static Footprint {
+    match kind {
+        BuildKind::Conveyor => &CONVEYOR,
+        BuildKind::Chest => &CHEST,
+        BuildKind::Collector | BuildKind::WoodCube => &SINGLE_CELL,
+    }
+}
+
 pub(crate) fn selected_placement(
     kind: BuildKind,
     quarter_turns: u8,
     hit: GridRayHit,
 ) -> Option<(&'static Footprint, GridPose)> {
-    let footprint = match kind {
-        BuildKind::Conveyor => &*CONVEYOR,
-        BuildKind::Collector | BuildKind::WoodCube => &*SINGLE_CELL,
-        BuildKind::Chest => &*CHEST,
-    };
-    let turn = match quarter_turns {
+    let footprint = footprint_for(kind);
+    let turn = match quarter_turns % 4 {
         0 => GridTurn::Zero,
         1 => GridTurn::Clockwise90,
         2 => GridTurn::Clockwise180,

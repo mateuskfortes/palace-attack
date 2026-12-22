@@ -1,12 +1,12 @@
 mod controller_navigation;
 pub(crate) use controller_navigation::MenuActivation;
 mod in_game;
+mod in_game_overlay;
 mod loading;
 mod main_menu;
 mod menu_button;
 mod menu_layout;
 pub(crate) mod palette;
-mod pause_menu;
 mod settings;
 
 use bevy::input_focus::tab_navigation::TabNavigationPlugin;
@@ -53,7 +53,7 @@ impl Plugin for ScreensPlugin {
                 main_menu::MainMenuPlugin,
                 menu_button::MenuButtonPlugin,
                 settings::SettingsPlugin,
-                pause_menu::PauseMenuPlugin,
+                in_game_overlay::InGameOverlayPlugin,
                 in_game::InGamePlugin,
                 loading::LoadingPlugin,
             ));

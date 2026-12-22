@@ -6,6 +6,6 @@ pub(crate) mod storage;
 use bevy::prelude::*;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_plugins(storage::chest::ChestPlugin)
+    app.add_observer(storage::chest::interact_with_chest)
         .add_observer(logistics::transfer::transfer_stack);
 }

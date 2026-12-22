@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::screens::Screen;
+use crate::{gameplay::collision::MovementBounds, screens::Screen};
 
 use super::{
     chunks::CHUNK_SIDE,
@@ -72,5 +72,9 @@ pub(super) fn spawn_test_area(
         })
         .id();
     commands.insert_resource(BuildArea(area));
+    commands.insert_resource(MovementBounds(Rect::from_center_size(
+        Vec2::ZERO,
+        Vec2::splat(GRID_WIDTH),
+    )));
     grid.terrain = Some(terrain);
 }

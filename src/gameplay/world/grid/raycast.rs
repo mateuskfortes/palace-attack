@@ -40,27 +40,15 @@ impl WorldGrid {
                 2
             };
             let limit = next[axis].min(max_distance);
-            if let Some(occupant) = self.occupant(cell.as_uvec3()) {
-                let top = cell.y as f32 + occupant.aim_top_fraction;
-                let hit_normal = if normal != IVec3::ZERO
-                    && (occupant.aim_top_fraction == 1.0
-                        || local.y + grid_direction.y * entry <= top)
-                {
-                    Some(normal)
-                } else if grid_direction.y < 0.0 {
-                    // The ray can enter the reserved cell before reaching the visible top.
-                    let distance = (top - local.y) / grid_direction.y;
-                    (distance > entry && distance <= limit).then_some(IVec3::Y)
-                } else {
-                    None
-                };
-                if let Some(normal) = hit_normal {
-                    return Some(GridRayHit {
-                        cell: cell.as_uvec3(),
-                        normal,
-                        entity: Some(occupant.entity),
-                    });
-                }
+            if let Some(hit) = self.construction_hit(
+                cell.as_uvec3(),
+                normal,
+                local.y,
+                grid_direction.y,
+                entry,
+                limit,
+            ) {
+                return Some(hit);
             }
 
             if let Some(height) = self.terrain.as_ref().and_then(|terrain| {
@@ -93,6 +81,32 @@ impl WorldGrid {
         self.ground_hit(origin, direction, max_distance)
     }
 
+    fn construction_hit(
+        &self,
+        cell: UVec3,
+        entry_face: IVec3,
+        origin_y: f32,
+        direction_y: f32,
+        entry: f32,
+        limit: f32,
+    ) -> Option<GridRayHit> {
+        let occupant = self.occupant(cell)?;
+        let normal = construction_hit_normal(
+            cell.y,
+            occupant.aim_top_fraction,
+            entry_face,
+            origin_y,
+            direction_y,
+            entry,
+            limit,
+        )?;
+        Some(GridRayHit {
+            cell,
+            normal,
+            entity: Some(occupant.entity),
+        })
+    }
+
     fn ground_hit(&self, origin: Vec3, direction: Vec3, max_distance: f32) -> Option<GridRayHit> {
         if direction.y >= 0.0 {
             return None;
@@ -114,5 +128,54 @@ impl WorldGrid {
             normal: IVec3::Y,
             entity: None,
         })
+    }
+}
+
+fn construction_hit_normal(
+    cell_y: u32,
+    top_fraction: f32,
+    entry_face: IVec3,
+    origin_y: f32,
+    direction_y: f32,
+    entry: f32,
+    limit: f32,
+) -> Option<IVec3> {
+    let top = cell_y as f32 + top_fraction;
+    if entry_face != IVec3::ZERO && (top_fraction == 1.0 || origin_y + direction_y * entry <= top) {
+        return Some(entry_face);
+    }
+
+    // The ray can enter the reserved cell before reaching the visible top.
+    if direction_y < 0.0 {
+        let distance = (top - origin_y) / direction_y;
+        return (distance > entry && distance <= limit).then_some(IVec3::Y);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn low_construction_only_hits_its_side_or_top_within_the_cell_interval() {
+        let side = IVec3::NEG_X;
+        let top = 0.5;
+        assert_eq!(
+            construction_hit_normal(0, top, side, 0.75, 0.0, 0.25, 1.25),
+            None
+        );
+        assert_eq!(
+            construction_hit_normal(0, top, side, 0.25, 0.0, 0.25, 1.25),
+            Some(side)
+        );
+        assert_eq!(
+            construction_hit_normal(0, top, side, 0.75, -0.25, 0.25, 1.0),
+            Some(IVec3::Y)
+        );
+        assert_eq!(
+            construction_hit_normal(0, top, side, 0.75, -0.25, 0.25, 0.9),
+            None
+        );
     }
 }

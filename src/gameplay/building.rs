@@ -3,18 +3,19 @@ pub(crate) mod placement;
 
 use bevy::prelude::*;
 
-pub(crate) use construction::{BuildingModels, PlaceBuilding, RemoveBuilding};
+pub(crate) use construction::{PlaceBuilding, RemoveBuilding};
+
+#[cfg(test)]
+pub(crate) use construction::tests::construction_app;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ConveyorTopology;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_message::<construction::BeltTopologyChanged>()
-        .add_systems(Startup, construction::load_building_models)
         .add_systems(
             Update,
-            (
-                construction::update_conveyor_segments,
-                construction::attach_loaded_models,
-            )
-                .chain(),
+            construction::update_conveyor_segments.in_set(ConveyorTopology),
         )
         .add_observer(construction::place_building)
         .add_observer(construction::remove_building);
@@ -45,24 +46,6 @@ impl BuildKind {
             Self::Conveyor | Self::Chest | Self::Collector => false,
         }
     }
-
-    pub(crate) fn previous(self) -> Self {
-        match self {
-            Self::Conveyor => Self::WoodCube,
-            Self::Chest => Self::Conveyor,
-            Self::Collector => Self::Chest,
-            Self::WoodCube => Self::Collector,
-        }
-    }
-
-    pub(crate) fn next(self) -> Self {
-        match self {
-            Self::Conveyor => Self::Chest,
-            Self::Chest => Self::Collector,
-            Self::Collector => Self::WoodCube,
-            Self::WoodCube => Self::Conveyor,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -70,20 +53,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn build_selection_cycles_through_the_wood_cube_in_both_directions() {
-        assert!(BuildKind::Collector.next() == BuildKind::WoodCube);
-        assert!(BuildKind::WoodCube.next() == BuildKind::Conveyor);
-        assert!(BuildKind::Conveyor.previous() == BuildKind::WoodCube);
-        assert!(BuildKind::WoodCube.previous() == BuildKind::Collector);
-    }
-
-    #[test]
     fn demolishing_a_stack_requires_removing_the_supported_piece_first() {
         use bevy::ecs::system::RunSystemOnce;
 
         use crate::gameplay::{
             factory::inventory::Inventory,
-            world::grid::{Footprint, GridPose, GridRayHit, GridTurn, WorldGrid},
+            player::PlayerAim,
+            world::grid::{Footprint, GridPose, GridTurn, WorldGrid},
         };
 
         let mut app = App::new();
@@ -91,7 +67,12 @@ mod tests {
             .add_message::<construction::BeltTopologyChanged>()
             .add_observer(construction::remove_building);
         let world = app.world_mut();
-        let builder = world.spawn(Inventory::default()).id();
+        let mut aim = PlayerAim::default();
+        aim.pitch = -std::f32::consts::FRAC_PI_2;
+        let builder = world.spawn((Transform::from_xyz(0.5, 1.0, 0.5), aim)).id();
+        let non_player = world
+            .spawn((Transform::from_xyz(0.5, 1.0, 0.5), Inventory::default()))
+            .id();
         let base = UVec3::new(16, 0, 16);
         let top = base + UVec3::Y;
         let [support, supported] = world
@@ -113,22 +94,35 @@ mod tests {
             })
             .unwrap();
 
-        let remove = |world: &mut World, cell, entity| {
-            world.trigger(RemoveBuilding {
-                builder,
-                target: GridRayHit {
-                    cell,
-                    entity: Some(entity),
-                    normal: IVec3::Y,
-                },
-            });
+        let remove = |world: &mut World, builder| {
+            world.trigger(RemoveBuilding { builder });
             world.flush();
         };
-        remove(world, base, support);
-        assert_eq!(world.resource::<WorldGrid>().entity_at(base), Some(support));
+        remove(world, non_player);
+        assert_eq!(
+            world.resource::<WorldGrid>().entity_at(top),
+            Some(supported)
+        );
 
-        remove(world, top, supported);
-        remove(world, base, support);
+        world.get_mut::<Transform>(builder).unwrap().translation.y = 10.0;
+        remove(world, builder);
+        assert_eq!(
+            world.resource::<WorldGrid>().entity_at(top),
+            Some(supported)
+        );
+
+        world.get_mut::<Transform>(builder).unwrap().translation.y = 0.0;
+        remove(world, builder);
+        assert_eq!(world.resource::<WorldGrid>().entity_at(base), Some(support));
+        assert_eq!(
+            world.resource::<WorldGrid>().entity_at(top),
+            Some(supported)
+        );
+
+        world.get_mut::<Transform>(builder).unwrap().translation.y = 1.0;
+        remove(world, builder);
+        assert_eq!(world.resource::<WorldGrid>().entity_at(top), None);
+        remove(world, builder);
         let grid = world.resource::<WorldGrid>();
         assert_eq!(grid.entity_at(top), None);
         assert_eq!(grid.entity_at(base), None);

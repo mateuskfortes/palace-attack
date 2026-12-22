@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 
-use crate::gameplay::world::{
-    WalkableSurface,
-    grid::{GRID_WIDTH, WorldGrid},
+use crate::gameplay::{
+    collision::MovementBounds,
+    world::{WalkableSurface, grid::WorldGrid},
 };
 
 use super::input::LocalInput;
@@ -11,7 +11,7 @@ const WALK_SPEED: f32 = 4.5;
 const GRAVITY: f32 = 16.0;
 const JUMP_SPEED: f32 = 5.5;
 const STEP_HEIGHT: f32 = 0.22;
-const WALK_LIMIT: f32 = GRID_WIDTH * 0.5 - 0.4;
+const PLAYER_RADIUS: f32 = 0.4;
 
 #[derive(Component, Default)]
 pub(super) struct VerticalMotion {
@@ -22,54 +22,72 @@ pub(super) struct VerticalMotion {
 pub(super) fn walk(
     time: Res<Time>,
     grid: Res<WorldGrid>,
+    bounds: Option<Res<MovementBounds>>,
     fixed_surfaces: Query<(&WalkableSurface, &GlobalTransform)>,
     mut players: Query<(&LocalInput, &mut Transform, &mut VerticalMotion)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     for (input, mut body, mut vertical) in &mut players {
-        let direction = body.rotation * Vec3::new(input.movement.x, 0.0, -input.movement.y);
-        debug_assert!(direction.is_finite() && direction.y.abs() < 0.0001);
-        let next = body.translation + direction * WALK_SPEED * dt;
-        // shortcut: limite da área de teste; substituir quando houver colisões no cenário.
-        body.translation.x = next.x.clamp(-WALK_LIMIT, WALK_LIMIT);
-        body.translation.z = next.z.clamp(-WALK_LIMIT, WALK_LIMIT);
-
-        if input.jump && vertical.grounded {
-            vertical.speed = JUMP_SPEED;
-            vertical.grounded = false;
-        }
+        move_horizontally(&mut body, input.movement, bounds.as_deref(), dt);
 
         let feet = body.translation;
-        let reach = if vertical.grounded {
-            STEP_HEIGHT
-        } else {
-            0.001
-        };
-        let next_y = feet.y + vertical.speed * dt - 0.5 * GRAVITY * dt * dt;
-        let next_speed = vertical.speed - GRAVITY * dt;
-        let terrain = grid.terrain_height(feet.xz());
-        let ground = fixed_surfaces
+        let ground_heights = fixed_surfaces
             .iter()
             .filter_map(|(surface, transform)| surface.height_at(transform, feet.x, feet.z))
-            .chain(terrain)
+            .chain(grid.terrain_height(feet.xz()));
+        body.translation.y = vertical.step(feet.y, input.jump, dt, ground_heights);
+    }
+}
+
+fn move_horizontally(
+    body: &mut Transform,
+    movement: Vec2,
+    bounds: Option<&MovementBounds>,
+    dt: f32,
+) {
+    let direction = body.rotation * Vec3::new(movement.x, 0.0, -movement.y);
+    debug_assert!(direction.is_finite() && direction.y.abs() < 0.0001);
+    let next = body.translation.xz() + direction.xz() * WALK_SPEED * dt;
+    let next = bounds.map_or(next, |bounds| bounds.resolve(next, PLAYER_RADIUS));
+    body.translation.x = next.x;
+    body.translation.z = next.y;
+}
+
+impl VerticalMotion {
+    fn step(
+        &mut self,
+        feet_y: f32,
+        jump: bool,
+        dt: f32,
+        ground_heights: impl Iterator<Item = f32>,
+    ) -> f32 {
+        if jump && self.grounded {
+            self.speed = JUMP_SPEED;
+            self.grounded = false;
+        }
+
+        let reach = if self.grounded { STEP_HEIGHT } else { 0.001 };
+        let next_y = feet_y + self.speed * dt - 0.5 * GRAVITY * dt * dt;
+        let next_speed = self.speed - GRAVITY * dt;
+        let ground = ground_heights
             .filter(|height| {
-                *height <= feet.y + reach
-                    || next_speed <= 0.0 && next_y <= *height && *height <= feet.y + STEP_HEIGHT
+                *height <= feet_y + reach
+                    || next_speed <= 0.0 && next_y <= *height && *height <= feet_y + STEP_HEIGHT
             })
             .max_by(f32::total_cmp);
 
-        vertical.speed = next_speed;
         if let Some(height) = ground
-            && (vertical.grounded && (feet.y - height).abs() <= STEP_HEIGHT
-                || next_y <= height && vertical.speed <= 0.0)
+            && (self.grounded && (feet_y - height).abs() <= STEP_HEIGHT
+                || next_y <= height && next_speed <= 0.0)
         {
             debug_assert!(height.is_finite());
-            body.translation.y = height;
-            vertical.speed = 0.0;
-            vertical.grounded = true;
+            self.speed = 0.0;
+            self.grounded = true;
+            height
         } else {
-            body.translation.y = next_y;
-            vertical.grounded = false;
+            self.speed = next_speed;
+            self.grounded = false;
+            next_y
         }
     }
 }

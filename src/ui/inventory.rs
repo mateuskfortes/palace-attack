@@ -9,7 +9,11 @@ use bevy::{
 };
 
 use crate::{
-    gameplay::factory::{inventory::Inventory, items::catalog, logistics::transfer::TransferStack},
+    controls::SelectGamepad,
+    gameplay::{
+        factory::{inventory::Inventory, items::catalog, logistics::transfer::TransferStack},
+        player::LocalSession,
+    },
     screens::{InGameOverlay, MenuActivation, Screen, palette},
 };
 
@@ -17,8 +21,7 @@ pub(super) struct InventoryUiPlugin;
 
 impl Plugin for InventoryUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, toggle_inventory.run_if(in_state(Screen::InGame)))
-            .add_systems(OnEnter(InGameOverlay::Inventory), layout::spawn_inventory)
+        app.add_systems(OnEnter(InGameOverlay::Inventory), layout::spawn_inventory)
             .add_systems(
                 OnEnter(InGameOverlay::ChestInventory),
                 layout::spawn_chest_inventory,
@@ -26,6 +29,7 @@ impl Plugin for InventoryUiPlugin {
             .add_systems(
                 PreUpdate,
                 navigation::navigate
+                    .after(SelectGamepad)
                     .before(MenuActivation)
                     .run_if(inventory_open),
             )
@@ -57,28 +61,6 @@ fn inventory_open(screen: Res<State<Screen>>, overlay: Res<State<InGameOverlay>>
             overlay.get(),
             InGameOverlay::Inventory | InGameOverlay::ChestInventory
         )
-}
-
-fn toggle_inventory(
-    keys: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
-    overlay: Res<State<InGameOverlay>>,
-    mut next_overlay: ResMut<NextState<InGameOverlay>>,
-) {
-    let open = keys.just_pressed(KeyCode::KeyI)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::North));
-    match overlay.get() {
-        InGameOverlay::Playing if open => next_overlay.set(InGameOverlay::Inventory),
-        InGameOverlay::Inventory if open => {
-            next_overlay.set(InGameOverlay::Playing);
-        }
-        InGameOverlay::Playing
-        | InGameOverlay::Inventory
-        | InGameOverlay::ChestInventory
-        | InGameOverlay::Settings => {}
-    }
 }
 
 fn sync_inventory(
@@ -138,7 +120,13 @@ fn sync_inventory(
     }
 }
 
-fn transfer_slot(event: On<Activate>, slots: Query<&InventorySlot>, mut commands: Commands) {
+fn transfer_slot(
+    event: On<Activate>,
+    slots: Query<&InventorySlot>,
+    local: Option<Res<LocalSession>>,
+    mut commands: Commands,
+) {
+    let Some(local) = local else { return };
     let Ok(slot) = slots.get(event.entity) else {
         return;
     };
@@ -146,6 +134,7 @@ fn transfer_slot(event: On<Activate>, slots: Query<&InventorySlot>, mut commands
         return;
     };
     commands.trigger(TransferStack {
+        player: local.player,
         source: slot.inventory,
         destination,
         slot: slot.index,

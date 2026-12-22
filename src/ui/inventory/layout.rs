@@ -77,10 +77,11 @@ pub(super) fn spawn_inventory(
                         player,
                         None,
                         inventory.slot_count(),
-                        3,
-                        0,
-                        124.0,
-                        92.0,
+                        SlotGridLayout {
+                            columns: 3,
+                            tab_offset: 0,
+                            slot_size: Vec2::new(124.0, 92.0),
+                        },
                         &font,
                     );
                     panel.spawn((
@@ -99,15 +100,15 @@ pub(super) fn spawn_inventory(
 pub(super) fn spawn_chest_inventory(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    open_chest: Res<OpenChest>,
+    open_chests: Query<&OpenChest>,
     local: Res<LocalSession>,
     inventories: Query<&Inventory>,
     chests: Query<&Inventory, With<StorageChest>>,
 ) {
-    let Some(access) = open_chest.0.filter(|access| access.player == local.player) else {
+    let player = local.player;
+    let Ok(&OpenChest(chest)) = open_chests.get(player) else {
         return;
     };
-    let (player, chest) = (access.player, access.chest);
     let Ok(player_inventory) = inventories.get(player) else {
         return;
     };
@@ -151,79 +152,73 @@ pub(super) fn spawn_chest_inventory(
                     ..default()
                 })
                 .with_children(|panels| {
-                    panels
-                        .spawn((
-                            Node {
-                                width: px(300),
-                                flex_direction: FlexDirection::Column,
-                                align_items: AlignItems::Center,
-                                row_gap: px(12),
-                                padding: UiRect::all(px(14)),
-                                border_radius: BorderRadius::all(px(10)),
-                                ..default()
+                    let player_slots = player_inventory.slot_count();
+                    let chest_slots = chest_inventory.slot_count();
+                    for (title, width, inventory, destination, slot_count, layout) in [
+                        (
+                            "Jogador",
+                            300,
+                            player,
+                            chest,
+                            player_slots,
+                            SlotGridLayout {
+                                columns: 3,
+                                tab_offset: 0,
+                                slot_size: Vec2::new(82.0, 74.0),
                             },
-                            BackgroundColor(palette::SURFACE),
-                        ))
-                        .with_children(|panel| {
-                            panel.spawn((
-                                Text::new(format!("Jogador · {} slots", player_inventory.slot_count())),
-                                TextFont {
-                                    font: font.clone().into(),
-                                    font_size: FontSize::Px(20.0),
+                        ),
+                        (
+                            "Baú",
+                            740,
+                            chest,
+                            player,
+                            chest_slots,
+                            SlotGridLayout {
+                                columns: 9,
+                                tab_offset: player_slots,
+                                slot_size: Vec2::new(70.0, 74.0),
+                            },
+                        ),
+                    ] {
+                        panels
+                            .spawn((
+                                Node {
+                                    width: px(width),
+                                    flex_direction: FlexDirection::Column,
+                                    align_items: AlignItems::Center,
+                                    row_gap: px(12),
+                                    padding: UiRect::all(px(14)),
+                                    border_radius: BorderRadius::all(px(10)),
                                     ..default()
                                 },
-                                TextColor(palette::TEXT),
-                            ));
-                            spawn_slot_grid(
-                                panel,
-                                player,
-                                Some(chest),
-                                player_inventory.slot_count(),
-                                3,
-                                0,
-                                82.0,
-                                74.0,
-                                &font,
-                            );
-                        });
-                    panels
-                        .spawn((
-                            Node {
-                                width: px(740),
-                                flex_direction: FlexDirection::Column,
-                                align_items: AlignItems::Center,
-                                row_gap: px(12),
-                                padding: UiRect::all(px(14)),
-                                border_radius: BorderRadius::all(px(10)),
-                                ..default()
-                            },
-                            BackgroundColor(palette::SURFACE),
-                        ))
-                        .with_children(|panel| {
-                            panel.spawn((
-                                Text::new(format!("Baú · {} slots", chest_inventory.slot_count())),
-                                TextFont {
-                                    font: font.clone().into(),
-                                    font_size: FontSize::Px(20.0),
-                                    ..default()
-                                },
-                                TextColor(palette::TEXT),
-                            ));
-                            spawn_slot_grid(
-                                panel,
-                                chest,
-                                Some(player),
-                                chest_inventory.slot_count(),
-                                9,
-                                player_inventory.slot_count(),
-                                70.0,
-                                74.0,
-                                &font,
-                            );
-                        });
+                                BackgroundColor(palette::SURFACE),
+                            ))
+                            .with_children(|panel| {
+                                panel.spawn((
+                                    Text::new(format!("{title} · {slot_count} slots")),
+                                    TextFont {
+                                        font: font.clone().into(),
+                                        font_size: FontSize::Px(20.0),
+                                        ..default()
+                                    },
+                                    TextColor(palette::TEXT),
+                                ));
+                                spawn_slot_grid(
+                                    panel,
+                                    inventory,
+                                    Some(destination),
+                                    slot_count,
+                                    layout,
+                                    &font,
+                                );
+                            });
+                    }
                 });
             overlay.spawn((
-                Text::new("F / X fecha o baú · Clique ou Enter / A transfere a pilha · B fecha · Setas / D-pad navegam"),
+                Text::new(concat!(
+                    "F / X fecha o baú · Clique ou Enter / A transfere a pilha",
+                    " · B fecha · Setas / D-pad navegam",
+                )),
                 TextFont {
                     font: font.into(),
                     font_size: FontSize::Px(14.0),
@@ -234,17 +229,25 @@ pub(super) fn spawn_chest_inventory(
         });
 }
 
+struct SlotGridLayout {
+    columns: usize,
+    tab_offset: usize,
+    slot_size: Vec2,
+}
+
 fn spawn_slot_grid(
     parent: &mut ChildSpawnerCommands<'_>,
     inventory: Entity,
     transfer_to: Option<Entity>,
     slot_count: usize,
-    columns: usize,
-    tab_offset: usize,
-    slot_width: f32,
-    slot_height: f32,
+    layout: SlotGridLayout,
     font: &Handle<Font>,
 ) {
+    let SlotGridLayout {
+        columns,
+        tab_offset,
+        slot_size,
+    } = layout;
     let rows = slot_count.div_ceil(columns);
     parent
         .spawn(Node {
@@ -271,8 +274,7 @@ fn spawn_slot_grid(
                                 columns,
                             },
                             (tab_offset + index) as i32,
-                            slot_width,
-                            slot_height,
+                            slot_size,
                             font,
                         ));
                         if tab_offset + index == 0 {
@@ -287,8 +289,7 @@ fn spawn_slot_grid(
 fn slot_bundle(
     slot: InventorySlot,
     tab_index: i32,
-    width: f32,
-    height: f32,
+    size: Vec2,
     font: &Handle<Font>,
 ) -> impl Bundle {
     (
@@ -298,8 +299,8 @@ fn slot_bundle(
         slot,
         TabIndex(tab_index),
         Node {
-            width: px(width),
-            height: px(height),
+            width: px(size.x),
+            height: px(size.y),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,

@@ -75,6 +75,10 @@ pub(super) fn menu_button(
     )
 }
 
+#[expect(
+    clippy::type_complexity,
+    reason = "The button query reads hover and disabled state alongside the two style components it updates"
+)]
 fn update_button_style(
     focus: Res<InputFocus>,
     focus_visible: Res<InputFocusVisible>,

@@ -7,6 +7,8 @@ use bevy::{
     ui_widgets::Activate,
 };
 
+use crate::controls::{ActiveGamepad, SelectGamepad};
+
 use super::{InGameOverlay, Screen};
 
 pub(super) struct ControllerNavigationPlugin;
@@ -22,7 +24,8 @@ impl Plugin for ControllerNavigationPlugin {
                 navigate.run_if(in_state(Screen::MainMenu)),
                 activate.in_set(MenuActivation).run_if(is_menu),
             )
-                .chain(),
+                .chain()
+                .after(SelectGamepad),
         );
     }
 }
@@ -38,23 +41,19 @@ fn is_menu(screen: Res<State<Screen>>, overlay: Res<State<InGameOverlay>>) -> bo
 
 fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
+    gamepad: ActiveGamepad,
     navigation: TabNavigation,
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,
 ) {
     let previous = keys.just_pressed(KeyCode::ArrowUp)
         || keys.just_pressed(KeyCode::ArrowLeft)
-        || gamepads.iter().any(|gamepad| {
-            gamepad.just_pressed(GamepadButton::DPadUp)
-                || gamepad.just_pressed(GamepadButton::DPadLeft)
-        });
+        || gamepad.just_pressed(GamepadButton::DPadUp)
+        || gamepad.just_pressed(GamepadButton::DPadLeft);
     let next = keys.just_pressed(KeyCode::ArrowDown)
         || keys.just_pressed(KeyCode::ArrowRight)
-        || gamepads.iter().any(|gamepad| {
-            gamepad.just_pressed(GamepadButton::DPadDown)
-                || gamepad.just_pressed(GamepadButton::DPadRight)
-        });
+        || gamepad.just_pressed(GamepadButton::DPadDown)
+        || gamepad.just_pressed(GamepadButton::DPadRight);
     let action = match (previous, next) {
         (true, false) => Some(NavAction::Previous),
         (false, true) => Some(NavAction::Next),
@@ -71,14 +70,11 @@ fn navigate(
 
 fn activate(
     keys: Res<ButtonInput<KeyCode>>,
-    gamepads: Query<&Gamepad>,
+    gamepad: ActiveGamepad,
     focus: Res<InputFocus>,
     mut commands: Commands,
 ) {
-    let pressed = keys.just_pressed(KeyCode::Enter)
-        || gamepads
-            .iter()
-            .any(|gamepad| gamepad.just_pressed(GamepadButton::South));
+    let pressed = keys.just_pressed(KeyCode::Enter) || gamepad.just_pressed(GamepadButton::South);
     if pressed && let Some(entity) = focus.get() {
         commands.trigger(Activate { entity });
     }
