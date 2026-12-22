@@ -6,7 +6,7 @@ use bevy::{
 
 use crate::gameplay::{
     building::{BuildKind, ConveyorTopology, placement::footprint_for},
-    factory::logistics::belts::{ConveyorBelt, ConveyorSegment, MODEL_HEIGHT},
+    factory::logistics::belts::{ConveyorBelt, ConveyorSegment, CurveTurn, MODEL_HEIGHT},
     world::grid::CELL_SIZE,
 };
 
@@ -19,22 +19,8 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-const SINGLE_MODEL_PATH: &str =
-    "models/final/factory/logistics/belts/straight_conveyor/conveyor_single.glb";
-const START_MODEL_PATH: &str =
-    "models/final/factory/logistics/belts/straight_conveyor/conveyor_start.glb";
-const MIDDLE_MODEL_PATH: &str =
-    "models/final/factory/logistics/belts/straight_conveyor/conveyor_middle.glb";
-const END_MODEL_PATH: &str =
-    "models/final/factory/logistics/belts/straight_conveyor/conveyor_end.glb";
-
 pub(super) const fn conveyor_model_path(segment: ConveyorSegment) -> &'static str {
-    match segment {
-        ConveyorSegment::Single => SINGLE_MODEL_PATH,
-        ConveyorSegment::Start => START_MODEL_PATH,
-        ConveyorSegment::Middle => MIDDLE_MODEL_PATH,
-        ConveyorSegment::End => END_MODEL_PATH,
-    }
+    segment.model_path()
 }
 
 #[derive(Resource)]
@@ -43,6 +29,10 @@ pub(in crate::screens) struct BuildingModels {
     conveyor_start: Handle<WorldAsset>,
     conveyor_middle: Handle<WorldAsset>,
     conveyor_end: Handle<WorldAsset>,
+    curve_left: Handle<WorldAsset>,
+    curve_right: Handle<WorldAsset>,
+    curve_left_rounded_output: Handle<WorldAsset>,
+    curve_right_rounded_output: Handle<WorldAsset>,
     chest: Handle<WorldAsset>,
     collector: Handle<WorldAsset>,
     wood_cube_mesh: Handle<Mesh>,
@@ -58,6 +48,10 @@ impl BuildingModels {
             (BuildKind::Conveyor, self.conveyor_start.clone()),
             (BuildKind::Conveyor, self.conveyor_middle.clone()),
             (BuildKind::Conveyor, self.conveyor_end.clone()),
+            (BuildKind::Conveyor, self.curve_left.clone()),
+            (BuildKind::Conveyor, self.curve_right.clone()),
+            (BuildKind::Conveyor, self.curve_left_rounded_output.clone()),
+            (BuildKind::Conveyor, self.curve_right_rounded_output.clone()),
             (BuildKind::Chest, self.chest.clone()),
             (BuildKind::Collector, self.collector.clone()),
         ]
@@ -69,6 +63,15 @@ impl BuildingModels {
             ConveyorSegment::Start => self.conveyor_start.clone(),
             ConveyorSegment::Middle => self.conveyor_middle.clone(),
             ConveyorSegment::End => self.conveyor_end.clone(),
+        }
+    }
+
+    fn curve(&self, turn: CurveTurn, output_connected: bool) -> Handle<WorldAsset> {
+        match (turn, output_connected) {
+            (CurveTurn::Left, true) => self.curve_left.clone(),
+            (CurveTurn::Right, true) => self.curve_right.clone(),
+            (CurveTurn::Left, false) => self.curve_left_rounded_output.clone(),
+            (CurveTurn::Right, false) => self.curve_right_rounded_output.clone(),
         }
     }
 }
@@ -85,6 +88,10 @@ fn load_building_models(
         conveyor_start: load_scene(conveyor_model_path(ConveyorSegment::Start)),
         conveyor_middle: load_scene(conveyor_model_path(ConveyorSegment::Middle)),
         conveyor_end: load_scene(conveyor_model_path(ConveyorSegment::End)),
+        curve_left: load_scene(CurveTurn::Left.model_path(true)),
+        curve_right: load_scene(CurveTurn::Right.model_path(true)),
+        curve_left_rounded_output: load_scene(CurveTurn::Left.model_path(false)),
+        curve_right_rounded_output: load_scene(CurveTurn::Right.model_path(false)),
         chest: load_scene("models/final/cozy_storage_chest.glb"),
         collector: load_scene(
             "models/final/factory/logistics/collectors/wooden_belt_collector/wooden_belt_collector.glb",
@@ -102,7 +109,7 @@ fn queue_building_models(
     mut commands: Commands,
     models: Res<BuildingModels>,
     new_buildings: Query<(Entity, &BuildKind), Added<BuildKind>>,
-    changed_belts: Query<(Entity, &ConveyorBelt), Changed<ConveyorBelt>>,
+    mut changed_belts: Query<(Entity, &ConveyorBelt, &mut Transform), Changed<ConveyorBelt>>,
 ) {
     for (entity, kind) in &new_buildings {
         match kind {
@@ -123,10 +130,14 @@ fn queue_building_models(
             }
         }
     }
-    for (entity, belt) in &changed_belts {
-        commands
-            .entity(entity)
-            .insert(PendingBuildingModel(models.conveyor(belt.segment)));
+    for (entity, belt, mut transform) in &mut changed_belts {
+        let model = belt
+            .curve_input_xz
+            .and_then(|input| CurveTurn::from_directions(input, belt.direction_xz))
+            .map(|turn| models.curve(turn, belt.curve_output_connected.unwrap_or(false)))
+            .unwrap_or_else(|| models.conveyor(belt.segment));
+        transform.rotation = belt.model_rotation();
+        commands.entity(entity).insert(PendingBuildingModel(model));
     }
 }
 

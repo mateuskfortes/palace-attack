@@ -9,7 +9,7 @@ use bevy::{
     world_serialization::{WorldAsset, WorldAssetRoot, WorldInstanceReady},
 };
 
-use crate::gameplay::factory::logistics::belts::{ConveyorBelt, ConveyorSegment};
+use crate::gameplay::factory::logistics::belts::{ConveyorBelt, ConveyorSegment, CurveTurn};
 use crate::screens::loading::WarmupConveyor;
 
 use super::building_models::conveyor_model_path;
@@ -40,13 +40,17 @@ struct ConveyorAnimation {
 
 fn load_conveyor_gltfs(mut commands: Commands, asset_server: Res<AssetServer>) {
     let mut by_scene = HashMap::new();
-    for segment in [
-        ConveyorSegment::Single,
-        ConveyorSegment::Start,
-        ConveyorSegment::Middle,
-        ConveyorSegment::End,
-    ] {
-        let path = conveyor_model_path(segment);
+    let paths = [
+        conveyor_model_path(ConveyorSegment::Single),
+        conveyor_model_path(ConveyorSegment::Start),
+        conveyor_model_path(ConveyorSegment::Middle),
+        conveyor_model_path(ConveyorSegment::End),
+        CurveTurn::Left.model_path(true),
+        CurveTurn::Right.model_path(true),
+        CurveTurn::Left.model_path(false),
+        CurveTurn::Right.model_path(false),
+    ];
+    for path in paths {
         let model = asset_server.load::<WorldAsset>(GltfAssetLabel::Scene(0).from_asset(path));
         by_scene.insert(
             model.id(),
