@@ -34,3 +34,24 @@ O segmento anterior fornece a junção de entrada. A curva fornece o rolo e os d
 O clipe `ConveyorLoop` cobre 48 intervalos de quadro a 24 fps. As 39 nervuras circulam pela faixa superior, contornam os roletes nas pontas e retornam por baixo numa malha contínua de borracha. O deslocamento é de 1/17 m a cada 2 segundos, no mesmo passo das esteiras retas. A distância média entre nervuras na curva é 0,05832 m e o ajuste no fechamento do ciclo fica abaixo de 0,6 mm. A correia tem UV `ArcFlow_UV`, com U seguindo o percurso completo e V atravessando a largura. As engrenagens da saída giram com as nervuras. A cena `Prévia | início, curva e fim` no Blender monta os três modelos em células adjacentes. Cada GLB exporta apenas uma mão da curva.
 
 O sistema de construção escolhe a curva base quando uma esteira seguinte aceita a saída; sem conexão válida, usa a variante `rounded_output` correspondente à mão da curva. A entrada mantém o encaixe normal. As quatro variantes são aquecidas antes da partida e cada uma registra seu clipe `ConveyorLoop`.
+
+## Agente de modelagem no Blender
+
+Abra o Codex na raiz desta worktree em uma nova sessão, com o servidor MCP do Blender habilitado e o addon conectado. O agente [blender_modeler](../../.codex/agents/blender_modeler.toml) herda o acesso MCP da sessão principal. O projeto usa o servidor `blender` ou o alias `mcp_for_blender`. O agente confere a conexão e a cena antes de editar.
+
+A sessão principal delega automaticamente a etapa de Blender ao `blender_modeler` quando o pedido envolve modelar, ajustar, animar, preparar uma prévia ou exportar um asset. Você pode pedir a peça diretamente.
+
+> Modele uma caixa de madeira de 1×1 célula com base na imagem anexada. Salve o .blend e deixe a prévia aberta em três quartos.
+
+Para a etapa seguinte, peça a exportação do GLB e a integração no Bevy. O agente principal cuida da integração Rust. Em uma revisão de modelo, identifique o arquivo existente e os detalhes que precisam mudar. Se houver uma cena com trabalho não salvo, preserve-a antes de abrir outra.
+
+### Skills vinculadas
+
+| Skill | Quando o agente usa |
+| --- | --- |
+| [concept-to-blender-plan](../../.agents/skills/concept-to-blender-plan/SKILL.md) | Traduz referências em proporções, volumes, materiais e pontos de encaixe. |
+| [blender-stylized-game-assets](../../.agents/skills/blender-stylized-game-assets/SKILL.md) | Orienta o trabalho via MCP, materiais, pivôs, animação, inspeção visual e exportação para Bevy. |
+
+O agente lê os arquivos diretamente. A ativação implícita das duas skills está desabilitada para evitar que sejam acionadas em tarefas gerais. Também é possível usar `$concept-to-blender-plan` ou `$blender-stylized-game-assets` explicitamente.
+
+As duas skills são adaptações locais em português de [Brian Broeking, revisão 4ddad99](https://github.com/bbroeking/broeking-skills/tree/4ddad997c914f6766602e6fca70ef31bc455a84a/skills). Cada pasta preserva a licença MIT. Ao atualizar, revise as diferenças de eixos, caminhos, exportação glTF e operação da cena aberta. Consulte também a [documentação de subagentes do Codex](https://developers.openai.com/codex/subagents/).

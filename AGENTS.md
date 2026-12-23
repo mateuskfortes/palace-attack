@@ -12,6 +12,14 @@ Plataformas-alvo: a versão inicial será para Linux, o suporte a Windows virá 
 
 O desenvolvimento inicial será singleplayer, com multiplayer planejado para o futuro. Para facilitar essa evolução, mantenha as regras da simulação separadas da entrada local e da apresentação; não presuma que existe apenas um jogador. Não adicione infraestrutura de rede até o multiplayer entrar no escopo de implementação.
 
+## Agente de modelagem 3D
+
+Sempre que o pedido envolver criar ou ajustar um modelo 3D, animar, preparar uma prévia ou exportar um asset pelo Blender, o agente principal deve iniciar ou reutilizar o subagente de projeto [blender_modeler](.codex/agents/blender_modeler.toml) e delegar a etapa de Blender a ele. Faça isso automaticamente pelo conteúdo do pedido, mesmo quando o usuário não mencionar o agente, o Blender ou o MCP. Passe a worktree, a referência, o item, o footprint e a etapa solicitada, conforme disponíveis.
+
+O `blender_modeler` executa a etapa diretamente via MCP. Mantenha um único operador por sessão do Blender e aguarde a entrega da etapa antes de integrar o asset em Rust, quando solicitado. Se a sessão não disponibilizar o subagente, informe o bloqueio.
+
+O agente lê [concept-to-blender-plan](.agents/skills/concept-to-blender-plan/SKILL.md) ao planejar peças ou comparar referências e [blender-stylized-game-assets](.agents/skills/blender-stylized-game-assets/SKILL.md) para modelagem, animação, prévia e exportação. Consulte o [guia de uso](docs/technical/assets.md#agente-de-modelagem-no-blender).
+
 ## Organização aprovada
 
 Use esta estrutura como referência ao adicionar código. Crie arquivos quando houver implementação para eles; não adicione arquivos vazios só para preencher a árvore.
