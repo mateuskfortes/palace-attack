@@ -9,14 +9,14 @@ use bevy::{
     world_serialization::{WorldAsset, WorldAssetRoot, WorldInstanceReady},
 };
 
-use crate::gameplay::factory::logistics::belts::{ConveyorBelt, ConveyorSegment, CurveTurn};
+use crate::gameplay::factory::logistics::belts::ConveyorBelt;
 use crate::screens::loading::WarmupConveyor;
 
-use super::building_models::conveyor_model_path;
+use super::building_models::{BuildingModels, load_building_models};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(start_conveyor_animation)
-        .add_systems(Startup, load_conveyor_gltfs)
+        .add_systems(Startup, load_conveyor_gltfs.after(load_building_models))
         .add_systems(
             PostUpdate,
             refresh_visible_morph_meshes.after(VisibilitySystems::MarkNewlyHiddenEntitiesInvisible),
@@ -38,28 +38,23 @@ struct ConveyorAnimation {
     nodes: Vec<AnimationNodeIndex>,
 }
 
-fn load_conveyor_gltfs(mut commands: Commands, asset_server: Res<AssetServer>) {
-    let mut by_scene = HashMap::new();
-    let paths = [
-        conveyor_model_path(ConveyorSegment::Single),
-        conveyor_model_path(ConveyorSegment::Start),
-        conveyor_model_path(ConveyorSegment::Middle),
-        conveyor_model_path(ConveyorSegment::End),
-        CurveTurn::Left.model_path(true),
-        CurveTurn::Right.model_path(true),
-        CurveTurn::Left.model_path(false),
-        CurveTurn::Right.model_path(false),
-    ];
-    for path in paths {
-        let model = asset_server.load::<WorldAsset>(GltfAssetLabel::Scene(0).from_asset(path));
-        by_scene.insert(
-            model.id(),
-            ConveyorModel {
-                gltf: asset_server.load(path),
-                animation: None,
-            },
-        );
-    }
+fn load_conveyor_gltfs(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    models: Res<BuildingModels>,
+) {
+    let by_scene = models
+        .conveyor_scenes()
+        .map(|(scene, path)| {
+            (
+                scene.id(),
+                ConveyorModel {
+                    gltf: asset_server.load(path),
+                    animation: None,
+                },
+            )
+        })
+        .collect();
     commands.insert_resource(ConveyorAnimations { by_scene });
 }
 

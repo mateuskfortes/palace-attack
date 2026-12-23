@@ -7,7 +7,7 @@ use bevy::{
     prelude::*,
 };
 
-use super::chunks::{CHUNK_HEIGHT, CHUNK_SIDE, CHUNK_VOLUME, Chunk, address};
+use super::chunks::{CHUNK_HEIGHT, CHUNK_SIDE, ChunkLayer, address};
 
 use super::terrain::Terrain;
 
@@ -166,6 +166,17 @@ pub(crate) struct GridPose {
 }
 
 impl GridPose {
+    fn cell(self, offset: UVec3, footprint: &Footprint) -> UVec3 {
+        self.start + self.turn.cell(offset, footprint.size)
+    }
+
+    fn cells(self, footprint: &Footprint) -> impl Iterator<Item = UVec3> {
+        footprint
+            .cells
+            .iter()
+            .map(move |&offset| self.cell(offset, footprint))
+    }
+
     pub(crate) fn fits(self, footprint: &Footprint) -> bool {
         let bounds = UVec3::new(GRID_SIDE, GRID_HEIGHT, GRID_SIDE);
         self.start.cmplt(bounds).all()
@@ -230,9 +241,10 @@ pub(crate) enum PlacementError {
 
 #[derive(Clone, Copy)]
 pub(super) struct GridCell {
-    entity: Entity,
+    pub(super) entity: Entity,
     aim_top_fraction: f32,
     supports_construction: bool,
+    depends_on_support_below: bool,
 }
 
 #[derive(Component)]
@@ -258,7 +270,7 @@ pub(crate) struct GridRayHit {
 
 #[derive(Resource, Default)]
 pub(crate) struct WorldGrid {
-    chunks: HashMap<UVec2, Chunk>,
+    layers: HashMap<UVec3, ChunkLayer>,
     pub(super) terrain: Option<Terrain>,
 }
 
@@ -268,7 +280,7 @@ impl WorldGrid {
     }
 
     pub(crate) fn can_place(&self, footprint: &Footprint, pose: GridPose) -> bool {
-        self.cells_for(footprint, pose).is_ok()
+        self.validate_placement(footprint, pose).is_ok()
     }
 
     pub(crate) fn place(
@@ -279,8 +291,8 @@ impl WorldGrid {
         supports_construction: bool,
         bundle: impl Bundle,
     ) -> Result<Entity, PlacementError> {
-        let cells = self.cells_for(footprint, pose)?;
-        let cells: Arc<[UVec3]> = cells.into();
+        self.validate_placement(footprint, pose)?;
+        let cells: Arc<[UVec3]> = pose.cells(footprint).collect();
         let entity = commands
             .spawn((
                 GridPlacement {
@@ -292,40 +304,48 @@ impl WorldGrid {
             .id();
 
         for &cell in cells.iter() {
-            let (chunk, slot) = address(cell);
-            self.chunks
-                .entry(chunk)
-                .or_insert_with(|| vec![None; CHUNK_VOLUME].into_boxed_slice())[slot] =
-                Some(GridCell {
+            let (layer, slot) = address(cell);
+            self.layers.entry(layer).or_default().insert(
+                slot,
+                GridCell {
                     entity,
                     supports_construction,
+                    depends_on_support_below: false,
                     aim_top_fraction: if cell.y - pose.start.y + 1 == footprint.size.y {
                         footprint.aim_top_fraction
                     } else {
                         1.0
                     },
-                });
+                },
+            );
             debug_assert_eq!(self.occupant(cell).map(|cell| cell.entity), Some(entity));
+        }
+
+        for &support in &footprint.support_cells {
+            let cell = pose.cell(support, footprint);
+            if !self.terrain_supports(cell) {
+                let (layer, slot) = address(cell);
+                self.layers
+                    .get_mut(&layer)
+                    .and_then(|layer| layer.get_mut(slot))
+                    .expect("o ponto de apoio pertence ao footprint colocado")
+                    .depends_on_support_below = true;
+            }
         }
 
         Ok(entity)
     }
 
-    fn cells_for(
+    fn validate_placement(
         &self,
         footprint: &Footprint,
         pose: GridPose,
-    ) -> Result<Vec<UVec3>, PlacementError> {
+    ) -> Result<(), PlacementError> {
         if !pose.fits(footprint) {
             return Err(PlacementError::OutsideGrid);
         }
 
-        let cells: Vec<_> = footprint
-            .cells
-            .iter()
-            .map(|&offset| pose.start + pose.turn.cell(offset, footprint.size))
-            .collect();
-        if cells.iter().any(|&cell| {
+        if pose.cells(footprint).any(|cell| {
             self.occupant(cell).is_some()
                 || self.terrain.as_ref().is_some_and(|terrain| {
                     let base = cell.y as f32 * CELL_SIZE;
@@ -338,15 +358,8 @@ impl WorldGrid {
             return Err(PlacementError::Occupied);
         }
         for &support in footprint.support_cells.iter() {
-            let cell = pose.start + pose.turn.cell(support, footprint.size);
-            let on_terrain = self.terrain.as_ref().map_or(cell.y == 0, |terrain| {
-                let base = cell.y as f32 * CELL_SIZE;
-                terrain
-                    .corners(cell.xz())
-                    .into_iter()
-                    .all(|height| height == base)
-            });
-            if on_terrain {
+            let cell = pose.cell(support, footprint);
+            if self.terrain_supports(cell) {
                 continue;
             }
             if cell.y == 0
@@ -357,15 +370,38 @@ impl WorldGrid {
                 return Err(PlacementError::Unsupported);
             }
         }
-        Ok(cells)
+        Ok(())
+    }
+
+    fn terrain_supports(&self, cell: UVec3) -> bool {
+        self.terrain.as_ref().map_or(cell.y == 0, |terrain| {
+            let base = cell.y as f32 * CELL_SIZE;
+            terrain
+                .corners(cell.xz())
+                .into_iter()
+                .all(|height| height == base)
+        })
+    }
+
+    pub(in crate::gameplay) fn supports_other_building(&self, placement: &GridPlacement) -> bool {
+        placement.occupied_cells().iter().any(|&cell| {
+            let Some(base) = self
+                .occupant(cell)
+                .filter(|base| base.supports_construction)
+            else {
+                return false;
+            };
+            self.occupant(cell + UVec3::Y)
+                .is_some_and(|above| above.entity != base.entity && above.depends_on_support_below)
+        })
     }
 
     fn occupant(&self, cell: UVec3) -> Option<GridCell> {
         if cell.x >= GRID_SIDE || cell.y >= GRID_HEIGHT || cell.z >= GRID_SIDE {
             return None;
         }
-        let (chunk, slot) = address(cell);
-        self.chunks.get(&chunk)?.get(slot).copied().flatten()
+        let (layer, slot) = address(cell);
+        self.layers.get(&layer)?.get(slot)
     }
 
     pub(crate) fn entity_at(&self, cell: UVec3) -> Option<Entity> {
@@ -377,11 +413,11 @@ fn free_cells(mut world: DeferredWorld, context: HookContext) {
     let cells = Arc::clone(&world.get::<GridPlacement>(context.entity).unwrap().cells);
     let mut grid = world.resource_mut::<WorldGrid>();
     for &cell in cells.iter() {
-        let (chunk, slot) = address(cell);
-        if let Some(chunk) = grid.chunks.get_mut(&chunk)
-            && chunk[slot].is_some_and(|occupant| occupant.entity == context.entity)
+        let (key, slot) = address(cell);
+        if let std::collections::hash_map::Entry::Occupied(mut layer) = grid.layers.entry(key)
+            && layer.get_mut().remove(slot, context.entity)
         {
-            chunk[slot] = None;
+            layer.remove();
         }
     }
 }

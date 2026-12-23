@@ -3,8 +3,13 @@ pub(crate) mod grid;
 mod grid_debug;
 pub(super) mod spawning;
 mod terrain;
+pub(super) mod walkable_index;
+
+pub(super) use walkable_index::WalkableIndex;
 
 use bevy::prelude::*;
+
+const SURFACE_EDGE_TOLERANCE: f32 = 0.001;
 
 /// A superfície caminhável é o retângulo no plano XZ local da entidade.
 #[derive(Component)]
@@ -28,7 +33,7 @@ impl WalkableSurface {
         (local
             .xz()
             .abs()
-            .cmple(self.size * 0.5 + Vec2::splat(0.001))
+            .cmple(self.size * 0.5 + Vec2::splat(SURFACE_EDGE_TOLERANCE))
             .all())
         .then_some(y)
     }
@@ -40,6 +45,11 @@ impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<grid_debug::GridDebug>()
             .init_resource::<grid::GridDebugLayer>()
+            .init_resource::<WalkableIndex>()
+            .add_systems(
+                Update,
+                walkable_index::sync.before(super::player::PlayerControls),
+            )
             .add_systems(
                 OnEnter(crate::screens::Screen::InGame),
                 (grid_debug::configure, spawning::spawn_test_area),

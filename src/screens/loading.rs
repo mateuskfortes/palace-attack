@@ -16,7 +16,8 @@ mod stage;
 pub(super) use stage::WarmupConveyor;
 
 const CONFIRMATION_FRAMES: u8 = 5;
-const MAX_LOADING_TIME: Duration = Duration::from_secs(12);
+const MAX_BATCH_IDLE: Duration = Duration::from_secs(6);
+const MAX_LOADING_TIME: Duration = Duration::from_secs(30);
 
 pub(super) struct LoadingPlugin;
 
@@ -58,6 +59,30 @@ struct Warmup {
     remaining: VecDeque<(BuildKind, Handle<WorldAsset>)>,
     active: Vec<Entity>,
     started: Duration,
+    watchdog: BatchWatchdog,
+    incomplete: bool,
+}
+
+struct BatchWatchdog {
+    last_progress: Duration,
+    pending: usize,
+}
+
+impl BatchWatchdog {
+    fn new(now: Duration, pending: usize) -> Self {
+        Self {
+            last_progress: now,
+            pending,
+        }
+    }
+
+    fn observe(&mut self, now: Duration, pending: usize, advanced: bool) -> bool {
+        if pending < self.pending || advanced {
+            self.last_progress = now;
+        }
+        self.pending = self.pending.min(pending);
+        now - self.last_progress >= MAX_BATCH_IDLE
+    }
 }
 
 enum BatchProgress {
@@ -120,12 +145,16 @@ fn start_loading(
     spawn_loading_screen(&mut commands, &assets);
     let stage = stage::spawn(&mut commands, &mut images);
     let active = stage::spawn_batch(&mut commands, stage.root, &mut remaining);
+    let now = time.elapsed();
+    let watchdog = BatchWatchdog::new(now, active.len());
     commands.insert_resource(Warmup {
         stage,
         progress: BatchProgress::Loading,
         remaining,
         active,
-        started: time.elapsed(),
+        started: now,
+        watchdog,
+        incomplete: false,
     });
 }
 
@@ -139,34 +168,64 @@ fn advance_loading(
     mut next: ResMut<NextState<Screen>>,
 ) {
     let Some(mut warmup) = warmup else { return };
-    if time.elapsed() - warmup.started >= MAX_LOADING_TIME {
-        warn!("Aquecimento excedeu o tempo limite. Abrindo a partida.");
+    let now = time.elapsed();
+    if now - warmup.started >= MAX_LOADING_TIME {
+        warn!("Aquecimento atingiu o limite total. Abrindo a partida.");
+        log_skipped_models(&warmup.active, &layout);
+        for (_, model) in &warmup.remaining {
+            warn!("Modelo fora do aquecimento: {:?}", model.path());
+        }
         next.set(Screen::InGame);
         return;
     }
 
-    let readiness = poll_batch(&mut commands, &assets, &layout, &mut warmup.active);
-    match warmup.progress.advance(readiness, render.pipelines_idle) {
-        BatchAction::Wait => return,
-        BatchAction::Frame => {
-            if layout.frame_batch(&warmup.stage, &warmup.active) {
-                warmup.progress = BatchProgress::Confirming(0);
+    let previous_count = warmup.active.len();
+    let (readiness, pending) = poll_batch(&mut commands, &assets, &layout, &mut warmup.active);
+    warmup.incomplete |= warmup.active.len() < previous_count;
+    let action = warmup.progress.advance(readiness, render.pipelines_idle);
+
+    if action != BatchAction::Complete {
+        let advanced = match action {
+            BatchAction::Frame => {
+                let framed = layout.frame_batch(&warmup.stage, &warmup.active);
+                if framed {
+                    warmup.progress = BatchProgress::Confirming(0);
+                }
+                framed
             }
+            BatchAction::Wait | BatchAction::Complete => false,
+        };
+        if !warmup.watchdog.observe(now, pending, advanced) {
             return;
         }
-        BatchAction::Complete => {}
+        warn!("Lote de aquecimento ficou sem progresso. Pulando o lote.");
+        log_skipped_models(&warmup.active, &layout);
+        warmup.incomplete = true;
     }
 
     for entity in warmup.active.drain(..) {
         commands.entity(entity).despawn();
     }
     if warmup.remaining.is_empty() {
-        info!("Aquecimento dos modelos concluído.");
+        if warmup.incomplete {
+            warn!("Aquecimento encerrado com modelos pendentes. Abrindo a partida.");
+        } else {
+            info!("Aquecimento dos modelos concluído.");
+        }
         next.set(Screen::InGame);
     } else {
         warmup.progress = BatchProgress::Loading;
         let root = warmup.stage.root;
         warmup.active = stage::spawn_batch(&mut commands, root, &mut warmup.remaining);
+        warmup.watchdog = BatchWatchdog::new(now, warmup.active.len());
+    }
+}
+
+fn log_skipped_models(active: &[Entity], layout: &stage::StageLayout) {
+    for &entity in active {
+        if let Ok((model, _)) = layout.scenes.get(entity) {
+            warn!("Modelo fora do aquecimento: {:?}", model.0.path());
+        }
     }
 }
 
@@ -175,8 +234,8 @@ fn poll_batch(
     assets: &AssetServer,
     layout: &stage::StageLayout,
     active: &mut Vec<Entity>,
-) -> BatchReadiness {
-    let mut all_ready = true;
+) -> (BatchReadiness, usize) {
+    let mut pending = 0;
     active.retain(|&entity| {
         let Ok((model, scene_ready)) = layout.scenes.get(entity) else {
             return false;
@@ -189,22 +248,24 @@ fn poll_batch(
                 false
             }
             states => {
-                all_ready &= scene_ready
+                let ready = scene_ready
                     && matches!(
                         states,
                         Some((LoadState::Loaded, _, RecursiveDependencyLoadState::Loaded))
                     );
+                pending += usize::from(!ready);
                 true
             }
         }
     });
-    if active.is_empty() {
+    let readiness = if active.is_empty() {
         BatchReadiness::Empty
-    } else if all_ready {
+    } else if pending == 0 {
         BatchReadiness::Ready
     } else {
         BatchReadiness::Pending
-    }
+    };
+    (readiness, pending)
 }
 
 fn spawn_loading_screen(commands: &mut Commands, assets: &AssetServer) {
@@ -235,6 +296,19 @@ fn spawn_loading_screen(commands: &mut Commands, assets: &AssetServer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_timeout_counts_from_last_progress() {
+        let mut watchdog = BatchWatchdog::new(Duration::ZERO, 2);
+        let progress = MAX_BATCH_IDLE - Duration::from_secs(1);
+        assert!(!watchdog.observe(progress, 1, false));
+        assert!(!watchdog.observe(MAX_BATCH_IDLE, 1, true));
+        // A previously ready scene returning to pending and recovering is not new progress.
+        assert!(!watchdog.observe(MAX_BATCH_IDLE * 2 - Duration::from_secs(1), 2, false));
+        assert!(watchdog.observe(MAX_BATCH_IDLE * 2, 1, false));
+        let mut next = BatchWatchdog::new(MAX_BATCH_IDLE * 2, 1);
+        assert!(!next.observe(MAX_BATCH_IDLE * 2, 1, false));
+    }
 
     #[test]
     fn batch_needs_framing_then_consecutive_ready_frames() {

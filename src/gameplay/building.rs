@@ -127,4 +127,71 @@ mod tests {
         assert_eq!(grid.entity_at(top), None);
         assert_eq!(grid.entity_at(base), None);
     }
+
+    #[test]
+    fn demolition_checks_the_rotated_support_cells() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        use crate::gameplay::{
+            PLAYER_HEIGHT,
+            player::PlayerAim,
+            world::grid::{Footprint, GridPose, GridTurn, WorldGrid},
+        };
+
+        let (mut app, builder) = construction_app();
+        let world = app.world_mut();
+        *world.get_mut::<PlayerAim>(builder).unwrap() = PlayerAim::default();
+        world.get_mut::<Transform>(builder).unwrap().translation =
+            Vec3::new(0.5, 0.5 - PLAYER_HEIGHT, 2.5);
+
+        let required = UVec3::new(16, 0, 16);
+        let optional = required + UVec3::Z;
+        let top = required + UVec3::Y;
+        let machine = world
+            .run_system_once(move |mut commands: Commands, mut grid: ResMut<WorldGrid>| {
+                let cube = Footprint::rectangle(UVec3::ONE).unwrap();
+                for start in [required, optional] {
+                    grid.place(
+                        &mut commands,
+                        &cube,
+                        GridPose {
+                            start,
+                            turn: GridTurn::Zero,
+                        },
+                        true,
+                        BuildKind::WoodCube,
+                    )
+                    .unwrap();
+                }
+
+                let machine = Footprint::rectangle(UVec3::new(2, 1, 1))
+                    .unwrap()
+                    .with_support_cells(vec![UVec3::ZERO])
+                    .unwrap();
+                grid.place(
+                    &mut commands,
+                    &machine,
+                    GridPose {
+                        start: top,
+                        turn: GridTurn::Clockwise90,
+                    },
+                    false,
+                    BuildKind::Collector,
+                )
+                .unwrap()
+            })
+            .unwrap();
+
+        // Aim along the floor so the ray hits the blocks beneath the machine.
+        world.trigger(RemoveBuilding { builder });
+        world.flush();
+        assert_eq!(world.resource::<WorldGrid>().entity_at(optional), None);
+
+        world.trigger(RemoveBuilding { builder });
+        world.flush();
+        let grid = world.resource::<WorldGrid>();
+        assert!(grid.entity_at(required).is_some());
+        assert_eq!(grid.entity_at(top), Some(machine));
+        assert_eq!(grid.entity_at(top + UVec3::Z), Some(machine));
+    }
 }

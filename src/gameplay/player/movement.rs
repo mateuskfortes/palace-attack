@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::gameplay::{
     collision::MovementBounds,
-    world::{WalkableSurface, grid::WorldGrid},
+    world::{WalkableIndex, WalkableSurface, grid::WorldGrid},
 };
 
 use super::input::LocalInput;
@@ -23,6 +23,7 @@ pub(super) fn walk(
     time: Res<Time>,
     grid: Res<WorldGrid>,
     bounds: Option<Res<MovementBounds>>,
+    walkable_index: Res<WalkableIndex>,
     fixed_surfaces: Query<(&WalkableSurface, &GlobalTransform)>,
     mut players: Query<(&LocalInput, &mut Transform, &mut VerticalMotion)>,
 ) {
@@ -31,8 +32,9 @@ pub(super) fn walk(
         move_horizontally(&mut body, input.movement, bounds.as_deref(), dt);
 
         let feet = body.translation;
-        let ground_heights = fixed_surfaces
-            .iter()
+        let ground_heights = walkable_index
+            .candidates(feet.xz())
+            .filter_map(|entity| fixed_surfaces.get(entity).ok())
             .filter_map(|(surface, transform)| surface.height_at(transform, feet.x, feet.z))
             .chain(grid.terrain_height(feet.xz()));
         body.translation.y = vertical.step(feet.y, input.jump, dt, ground_heights);

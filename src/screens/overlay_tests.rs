@@ -49,7 +49,14 @@ fn game_with_chest() -> (App, Entity, Entity) {
     ));
 
     let world = app.world_mut();
-    world.spawn((PrimaryWindow, CursorOptions::default()));
+    world.spawn((
+        PrimaryWindow,
+        Window {
+            focused: true,
+            ..default()
+        },
+        CursorOptions::default(),
+    ));
     world.run_system_once(capture_cursor).unwrap();
     let mut inventory = Inventory::default();
     inventory.add(ItemId::Wood, 10);
@@ -168,7 +175,7 @@ fn keyboard_opens_the_chest_and_x_closes_it() {
 }
 
 #[test]
-fn only_the_active_gamepad_controls_the_interface_until_it_disconnects() {
+fn active_gamepad_requires_focus_and_stays_selected_until_disconnected() {
     let (mut app, _, _) = game_with_chest();
     let active = app.world_mut().spawn(Gamepad::default()).id();
     app.update();
@@ -187,6 +194,19 @@ fn only_the_active_gamepad_controls_the_interface_until_it_disconnects() {
         app.update();
     };
 
+    let set_focus = |app: &mut App, focused| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&mut Window, With<PrimaryWindow>>()
+            .single_mut(world)
+            .unwrap()
+            .focused = focused;
+    };
+    set_focus(&mut app, false);
+    press(&mut app, active, GamepadButton::Start);
+    assert_overlay(&mut app, InGameOverlay::Playing);
+
+    set_focus(&mut app, true);
     press(&mut app, standby, GamepadButton::North);
     assert_overlay(&mut app, InGameOverlay::Playing);
     press(&mut app, active, GamepadButton::Start);

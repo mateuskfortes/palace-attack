@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::gameplay::{
     factory::{
         inventory::Inventory,
-        logistics::belts::{ConveyorBelt, ConveyorSegment, CurveTurn},
+        logistics::belts::{BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn},
         storage::chest,
     },
     player::PlayerAim,
@@ -23,6 +23,9 @@ pub(super) struct BeltTopologyChanged {
     cell: UVec3,
 }
 
+// An input change can also affect the belt feeding the changed neighbor.
+const BELT_UPDATE_RADIUS: i32 = 2;
+
 pub(super) fn update_conveyor_segments(
     grid: Res<WorldGrid>,
     mut changes: MessageReader<BeltTopologyChanged>,
@@ -34,9 +37,9 @@ pub(super) fn update_conveyor_segments(
     for &BeltTopologyChanged { cell } in changes.read() {
         let affected = {
             let belt_query = belts.p0();
-            let mut affected = Vec::with_capacity(9);
-            for x in -1..=1 {
-                for z in -1..=1 {
+            let mut affected = Vec::with_capacity((2 * BELT_UPDATE_RADIUS + 1).pow(2) as usize);
+            for x in -BELT_UPDATE_RADIUS..=BELT_UPDATE_RADIUS {
+                for z in -BELT_UPDATE_RADIUS..=BELT_UPDATE_RADIUS {
                     if let Some(entity) =
                         entity_at(&grid, &belt_query, cell.as_ivec3() + IVec3::new(x, 0, z))
                     {
@@ -57,25 +60,26 @@ pub(super) fn update_conveyor_segments(
             };
             let occupied = occupied.as_ivec3();
             let curve_input = curve_input_at(&grid, &belts.p0(), occupied, direction);
-            let input = curve_input.unwrap_or(direction);
-            let has_previous =
-                belt_output_at(&grid, &belts.p0(), occupied - delta(input), input).is_some();
             let has_next =
                 belt_accepts_input_at(&grid, &belts.p0(), occupied + delta(direction), direction);
-            let curve_output_connected = curve_input.map(|_| has_next);
-            let segment = ConveyorSegment::from_connections(has_previous, has_next);
+            let topology = if let Some(input_xz) = curve_input {
+                BeltTopology::Curve {
+                    input_xz,
+                    output_connected: has_next,
+                }
+            } else {
+                let has_previous =
+                    belt_output_at(&grid, &belts.p0(), occupied - delta(direction), direction)
+                        .is_some();
+                BeltTopology::Straight(ConveyorSegment::from_connections(has_previous, has_next))
+            };
 
             let mut belt_query = belts.p1();
             let Ok(mut belt) = belt_query.get_mut(target) else {
                 continue;
             };
-            if belt.curve_input_xz != curve_input
-                || belt.curve_output_connected != curve_output_connected
-                || belt.segment != segment
-            {
-                belt.curve_input_xz = curve_input;
-                belt.curve_output_connected = curve_output_connected;
-                belt.segment = segment;
+            if belt.topology != topology {
+                belt.topology = topology;
             }
         }
     }
@@ -212,7 +216,7 @@ pub(super) fn remove_building(
     mut commands: Commands,
     grid: Res<WorldGrid>,
     builders: Query<(&Transform, &PlayerAim)>,
-    buildings: Query<(&BuildKind, &GridPlacement, Option<&Inventory>)>,
+    buildings: Query<(&GridPlacement, Option<&Inventory>), With<BuildKind>>,
     belts: Query<&ConveyorBelt>,
     mut changes: MessageWriter<BeltTopologyChanged>,
 ) {
@@ -226,18 +230,13 @@ pub(super) fn remove_building(
     let Some(entity) = target.entity else {
         return;
     };
-    let Ok((kind, placement, inventory)) = buildings.get(entity) else {
+    let Ok((placement, inventory)) = buildings.get(entity) else {
         return;
     };
     if inventory.is_some_and(|inventory| !inventory.is_empty()) {
         return;
     }
-    if kind.supports_construction()
-        && placement.occupied_cells().iter().any(|&cell| {
-            grid.entity_at(cell + UVec3::Y)
-                .is_some_and(|above| above != entity)
-        })
-    {
+    if grid.supports_other_building(placement) {
         return;
     }
 
@@ -296,6 +295,7 @@ pub(super) mod tests {
 
     #[test]
     fn conveyor_segments_update_when_placing_and_demolishing() {
+        use BeltTopology::{Curve, Straight};
         use ConveyorSegment::{End, Middle, Single, Start};
 
         let (mut app, builder) = construction_app();
@@ -315,7 +315,8 @@ pub(super) mod tests {
             app.update();
             app.world().resource::<WorldGrid>().entity_at(cell).unwrap()
         };
-        let segment = |app: &App, entity| app.world().get::<ConveyorBelt>(entity).unwrap().segment;
+        let topology =
+            |app: &App, entity| app.world().get::<ConveyorBelt>(entity).unwrap().topology;
 
         let first_cell = UVec3::new(16, 0, 16);
         let middle_cell = first_cell + UVec3::X;
@@ -323,14 +324,21 @@ pub(super) mod tests {
         let perpendicular_cell = last_cell + UVec3::X;
 
         let first = place(&mut app, first_cell, 0);
-        assert_eq!(segment(&app, first), Single);
+        assert_eq!(topology(&app, first), Straight(Single));
         let middle = place(&mut app, middle_cell, 0);
-        assert_eq!([segment(&app, first), segment(&app, middle)], [Start, End]);
+        assert_eq!(
+            [topology(&app, first), topology(&app, middle)],
+            [Straight(Start), Straight(End)]
+        );
         let last = place(&mut app, last_cell, 0);
         let perpendicular = place(&mut app, perpendicular_cell, 1);
+        let curve = Curve {
+            input_xz: IVec2::X,
+            output_connected: false,
+        };
         assert_eq!(
-            [first, middle, last, perpendicular].map(|entity| segment(&app, entity)),
-            [Start, Middle, End, Single],
+            [first, middle, last, perpendicular].map(|entity| topology(&app, entity)),
+            [Straight(Start), Straight(Middle), Straight(Middle), curve],
         );
 
         aim_at(&mut app, middle_cell);
@@ -340,24 +348,27 @@ pub(super) mod tests {
         let grid = app.world().resource::<WorldGrid>();
         assert!(app.world().get_entity(middle).is_err());
         assert_eq!(grid.entity_at(middle_cell), None);
-        for (cell, entity) in [
-            (first_cell, first),
-            (last_cell, last),
-            (perpendicular_cell, perpendicular),
+        for (cell, entity, expected) in [
+            (first_cell, first, Straight(Single)),
+            (last_cell, last, Straight(Start)),
+            (perpendicular_cell, perpendicular, curve),
         ] {
             assert_eq!(grid.entity_at(cell), Some(entity));
-            assert_eq!(segment(&app, entity), Single);
+            assert_eq!(topology(&app, entity), expected);
         }
     }
 
     #[test]
     fn perpendicular_belts_form_a_curve_and_update_its_output_connection() {
         let (mut app, builder) = construction_app();
-        let place = |app: &mut App, cell: UVec3, quarter_turns: u8| {
+        let aim_at = |app: &mut App, cell: UVec3| {
             app.world_mut()
                 .get_mut::<Transform>(builder)
                 .unwrap()
                 .translation = Vec3::new(cell.x as f32 - 15.5, 0.0, cell.z as f32 - 15.5);
+        };
+        let place = |app: &mut App, cell, quarter_turns| {
+            aim_at(app, cell);
             app.world_mut().trigger(PlaceBuilding {
                 builder,
                 kind: BuildKind::Conveyor,
@@ -370,30 +381,47 @@ pub(super) mod tests {
         let input_cell = UVec3::new(16, 0, 16);
         let curve_cell = input_cell + UVec3::X;
         let output_cell = curve_cell + UVec3::Z;
-        place(&mut app, input_cell, 0);
+        let input = place(&mut app, input_cell, 0);
         let curve = place(&mut app, curve_cell, 1);
+        let topology =
+            |app: &App, entity| app.world().get::<ConveyorBelt>(entity).unwrap().topology;
         assert_eq!(
-            app.world()
-                .get::<ConveyorBelt>(curve)
-                .unwrap()
-                .curve_input_xz,
-            Some(IVec2::X)
-        );
-        assert_eq!(
-            app.world()
-                .get::<ConveyorBelt>(curve)
-                .unwrap()
-                .curve_output_connected,
-            Some(false)
+            topology(&app, curve),
+            BeltTopology::Curve {
+                input_xz: IVec2::X,
+                output_connected: false,
+            }
         );
 
         place(&mut app, output_cell, 1);
+        let connected_curve = BeltTopology::Curve {
+            input_xz: IVec2::X,
+            output_connected: true,
+        };
+        assert_eq!(topology(&app, curve), connected_curve);
+
+        let competing_cell = curve_cell + UVec3::X;
         assert_eq!(
-            app.world()
-                .get::<ConveyorBelt>(curve)
-                .unwrap()
-                .curve_output_connected,
-            Some(true)
+            topology(&app, input),
+            BeltTopology::Straight(ConveyorSegment::Start)
         );
+        place(&mut app, competing_cell, 2);
+        assert_eq!(
+            topology(&app, curve),
+            BeltTopology::Straight(ConveyorSegment::Start)
+        );
+        assert_eq!(
+            topology(&app, input),
+            BeltTopology::Straight(ConveyorSegment::Single)
+        );
+
+        aim_at(&mut app, competing_cell);
+        app.world_mut().trigger(RemoveBuilding { builder });
+        app.update();
+        assert_eq!(
+            topology(&app, input),
+            BeltTopology::Straight(ConveyorSegment::Start)
+        );
+        assert_eq!(topology(&app, curve), connected_curve);
     }
 }

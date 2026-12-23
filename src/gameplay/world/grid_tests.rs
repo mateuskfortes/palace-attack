@@ -177,15 +177,27 @@ fn configured_support_can_use_one_cell_of_a_wide_base() {
 }
 
 #[test]
-fn despawning_placement_frees_cells_at_every_height() {
+fn despawning_placement_releases_only_empty_layers() {
     let mut world = world();
+    let neighbor_cell = UVec3::new(9, 0, 8);
+    let neighbor = place_box(&mut world, neighbor_cell, UVec3::ONE).unwrap();
+    assert_eq!(world.resource::<WorldGrid>().layers.len(), 1);
+
     let entity = place_box(&mut world, UVec3::new(7, 0, 8), UVec3::new(2, 2, 1)).unwrap();
+    assert_eq!(world.resource::<WorldGrid>().layers.len(), 2);
     world.despawn(entity);
+
+    assert_eq!(world.resource::<WorldGrid>().layers.len(), 1);
+    assert_eq!(occupant(&world, neighbor_cell), Some(neighbor));
     for y in 0..2 {
         for x in 7..9 {
             assert_eq!(occupant(&world, UVec3::new(x, y, 8)), None);
         }
     }
+
+    world.despawn(neighbor);
+    assert!(world.resource::<WorldGrid>().layers.is_empty());
+    assert!(place_box(&mut world, neighbor_cell, UVec3::ONE).is_ok());
 }
 
 #[test]

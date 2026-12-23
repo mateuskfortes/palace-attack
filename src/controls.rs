@@ -35,10 +35,14 @@ fn select_gamepad(selected: ResMut<SelectedGamepad>, gamepads: Query<Entity, Wit
 pub(crate) struct ActiveGamepad<'w, 's> {
     selected: Res<'w, SelectedGamepad>,
     gamepads: Query<'w, 's, &'static Gamepad>,
+    window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
 }
 
 impl ActiveGamepad<'_, '_> {
     pub(crate) fn get(&self) -> Option<&Gamepad> {
+        if !self.window.single().ok()?.focused {
+            return None;
+        }
         self.selected
             .0
             .and_then(|entity| self.gamepads.get(entity).ok())

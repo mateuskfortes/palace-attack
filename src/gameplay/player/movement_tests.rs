@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy::ecs::system::RunSystemOnce;
 
-use crate::gameplay::world::grid::WorldGrid;
+use crate::gameplay::world::walkable_index;
 
 use super::*;
 
@@ -12,6 +12,7 @@ fn world() -> World {
     time.advance_by(Duration::from_millis(50));
     world.insert_resource(time);
     world.init_resource::<WorldGrid>();
+    world.init_resource::<WalkableIndex>();
     world
 }
 
@@ -46,6 +47,7 @@ fn add_player(world: &mut World, y: f32, vertical: VerticalMotion, jump: bool) -
 }
 
 fn step(world: &mut World) {
+    world.run_system_once(walkable_index::sync).unwrap();
     world.run_system_once(walk).unwrap();
 }
 

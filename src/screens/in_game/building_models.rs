@@ -1,3 +1,5 @@
+use std::{collections::HashMap, f32::consts::FRAC_PI_2};
+
 use bevy::{
     asset::{LoadState, RecursiveDependencyLoadState},
     prelude::*,
@@ -6,7 +8,9 @@ use bevy::{
 
 use crate::gameplay::{
     building::{BuildKind, ConveyorTopology, placement::footprint_for},
-    factory::logistics::belts::{ConveyorBelt, ConveyorSegment, CurveTurn, MODEL_HEIGHT},
+    factory::logistics::belts::{
+        BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn, MODEL_HEIGHT,
+    },
     world::grid::CELL_SIZE,
 };
 
@@ -19,20 +23,103 @@ pub(super) fn plugin(app: &mut App) {
     );
 }
 
-pub(super) const fn conveyor_model_path(segment: ConveyorSegment) -> &'static str {
-    segment.model_path()
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum ConveyorVariant {
+    Single,
+    Start,
+    Middle,
+    End,
+    CurveLeft,
+    CurveRight,
+    CurveLeftRounded,
+    CurveRightRounded,
 }
+
+impl ConveyorVariant {
+    fn for_belt(belt: &ConveyorBelt) -> Self {
+        match belt.topology {
+            BeltTopology::Straight(segment) => match segment {
+                ConveyorSegment::Single => Self::Single,
+                ConveyorSegment::Start => Self::Start,
+                ConveyorSegment::Middle => Self::Middle,
+                ConveyorSegment::End => Self::End,
+            },
+            BeltTopology::Curve {
+                input_xz,
+                output_connected,
+            } => {
+                let turn = CurveTurn::from_directions(input_xz, belt.direction_xz)
+                    .expect("uma curva tem entrada perpendicular à saída");
+                match (turn, output_connected) {
+                    (CurveTurn::Left, true) => Self::CurveLeft,
+                    (CurveTurn::Right, true) => Self::CurveRight,
+                    (CurveTurn::Left, false) => Self::CurveLeftRounded,
+                    (CurveTurn::Right, false) => Self::CurveRightRounded,
+                }
+            }
+        }
+    }
+}
+
+fn conveyor_model_rotation(belt: &ConveyorBelt) -> Quat {
+    // The straight exports flow along +X. The curve exports receive flow along +Z.
+    let turns: u8 = match belt.topology {
+        BeltTopology::Curve { input_xz, .. } => match input_xz {
+            IVec2::Y => 0,
+            IVec2::NEG_X => 1,
+            IVec2::NEG_Y => 2,
+            IVec2::X => 3,
+            _ => 0,
+        },
+        BeltTopology::Straight(_) => match belt.direction_xz {
+            IVec2::X => 0,
+            IVec2::Y => 1,
+            IVec2::NEG_X => 2,
+            IVec2::NEG_Y => 3,
+            _ => 0,
+        },
+    };
+    Quat::from_rotation_y(-f32::from(turns) * FRAC_PI_2)
+}
+
+const CONVEYOR_CATALOG: &[(ConveyorVariant, &str)] = &[
+    (
+        ConveyorVariant::Single,
+        "models/final/factory/logistics/belts/straight_conveyor/conveyor_single.glb",
+    ),
+    (
+        ConveyorVariant::Start,
+        "models/final/factory/logistics/belts/straight_conveyor/conveyor_start.glb",
+    ),
+    (
+        ConveyorVariant::Middle,
+        "models/final/factory/logistics/belts/straight_conveyor/conveyor_middle.glb",
+    ),
+    (
+        ConveyorVariant::End,
+        "models/final/factory/logistics/belts/straight_conveyor/conveyor_end.glb",
+    ),
+    (
+        ConveyorVariant::CurveLeft,
+        "models/final/factory/logistics/belts/curved_conveyor_90/curved_conveyor_90_mirrored.glb",
+    ),
+    (
+        ConveyorVariant::CurveRight,
+        "models/final/factory/logistics/belts/curved_conveyor_90/curved_conveyor_90.glb",
+    ),
+    (
+        ConveyorVariant::CurveLeftRounded,
+        "models/final/factory/logistics/belts/curved_conveyor_90/curved_conveyor_90_mirrored_rounded_output.glb",
+    ),
+    (
+        ConveyorVariant::CurveRightRounded,
+        "models/final/factory/logistics/belts/curved_conveyor_90/curved_conveyor_90_rounded_output.glb",
+    ),
+];
 
 #[derive(Resource)]
 pub(in crate::screens) struct BuildingModels {
-    conveyor_single: Handle<WorldAsset>,
-    conveyor_start: Handle<WorldAsset>,
-    conveyor_middle: Handle<WorldAsset>,
-    conveyor_end: Handle<WorldAsset>,
-    curve_left: Handle<WorldAsset>,
-    curve_right: Handle<WorldAsset>,
-    curve_left_rounded_output: Handle<WorldAsset>,
-    curve_right_rounded_output: Handle<WorldAsset>,
+    conveyors: HashMap<ConveyorVariant, Handle<WorldAsset>>,
     chest: Handle<WorldAsset>,
     collector: Handle<WorldAsset>,
     wood_cube_mesh: Handle<Mesh>,
@@ -43,40 +130,24 @@ impl BuildingModels {
     pub(in crate::screens) fn scenes_for_warmup(
         &self,
     ) -> impl IntoIterator<Item = (BuildKind, Handle<WorldAsset>)> {
-        [
-            (BuildKind::Conveyor, self.conveyor_single.clone()),
-            (BuildKind::Conveyor, self.conveyor_start.clone()),
-            (BuildKind::Conveyor, self.conveyor_middle.clone()),
-            (BuildKind::Conveyor, self.conveyor_end.clone()),
-            (BuildKind::Conveyor, self.curve_left.clone()),
-            (BuildKind::Conveyor, self.curve_right.clone()),
-            (BuildKind::Conveyor, self.curve_left_rounded_output.clone()),
-            (BuildKind::Conveyor, self.curve_right_rounded_output.clone()),
-            (BuildKind::Chest, self.chest.clone()),
-            (BuildKind::Collector, self.collector.clone()),
-        ]
+        self.conveyor_scenes()
+            .map(|(scene, _)| (BuildKind::Conveyor, scene.clone()))
+            .chain([
+                (BuildKind::Chest, self.chest.clone()),
+                (BuildKind::Collector, self.collector.clone()),
+            ])
     }
 
-    fn conveyor(&self, segment: ConveyorSegment) -> Handle<WorldAsset> {
-        match segment {
-            ConveyorSegment::Single => self.conveyor_single.clone(),
-            ConveyorSegment::Start => self.conveyor_start.clone(),
-            ConveyorSegment::Middle => self.conveyor_middle.clone(),
-            ConveyorSegment::End => self.conveyor_end.clone(),
-        }
-    }
-
-    fn curve(&self, turn: CurveTurn, output_connected: bool) -> Handle<WorldAsset> {
-        match (turn, output_connected) {
-            (CurveTurn::Left, true) => self.curve_left.clone(),
-            (CurveTurn::Right, true) => self.curve_right.clone(),
-            (CurveTurn::Left, false) => self.curve_left_rounded_output.clone(),
-            (CurveTurn::Right, false) => self.curve_right_rounded_output.clone(),
-        }
+    pub(super) fn conveyor_scenes(
+        &self,
+    ) -> impl Iterator<Item = (&Handle<WorldAsset>, &'static str)> {
+        CONVEYOR_CATALOG
+            .iter()
+            .map(|(variant, path)| (&self.conveyors[variant], *path))
     }
 }
 
-fn load_building_models(
+pub(super) fn load_building_models(
     mut commands: Commands,
     assets: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -84,14 +155,10 @@ fn load_building_models(
 ) {
     let load_scene = |path: &'static str| assets.load(GltfAssetLabel::Scene(0).from_asset(path));
     commands.insert_resource(BuildingModels {
-        conveyor_single: load_scene(conveyor_model_path(ConveyorSegment::Single)),
-        conveyor_start: load_scene(conveyor_model_path(ConveyorSegment::Start)),
-        conveyor_middle: load_scene(conveyor_model_path(ConveyorSegment::Middle)),
-        conveyor_end: load_scene(conveyor_model_path(ConveyorSegment::End)),
-        curve_left: load_scene(CurveTurn::Left.model_path(true)),
-        curve_right: load_scene(CurveTurn::Right.model_path(true)),
-        curve_left_rounded_output: load_scene(CurveTurn::Left.model_path(false)),
-        curve_right_rounded_output: load_scene(CurveTurn::Right.model_path(false)),
+        conveyors: CONVEYOR_CATALOG
+            .iter()
+            .map(|&(variant, path)| (variant, load_scene(path)))
+            .collect(),
         chest: load_scene("models/final/cozy_storage_chest.glb"),
         collector: load_scene(
             "models/final/factory/logistics/collectors/wooden_belt_collector/wooden_belt_collector.glb",
@@ -131,12 +198,8 @@ fn queue_building_models(
         }
     }
     for (entity, belt, mut transform) in &mut changed_belts {
-        let model = belt
-            .curve_input_xz
-            .and_then(|input| CurveTurn::from_directions(input, belt.direction_xz))
-            .map(|turn| models.curve(turn, belt.curve_output_connected.unwrap_or(false)))
-            .unwrap_or_else(|| models.conveyor(belt.segment));
-        transform.rotation = belt.model_rotation();
+        let model = models.conveyors[&ConveyorVariant::for_belt(belt)].clone();
+        transform.rotation = conveyor_model_rotation(belt);
         commands.entity(entity).insert(PendingBuildingModel(model));
     }
 }
@@ -231,6 +294,27 @@ mod tests {
     }
 
     #[test]
+    fn conveyor_rotation_aligns_export_axes_with_grid_flow() {
+        for turns in 0..4 {
+            let mut belt = ConveyorBelt::new(turns);
+            let flow = belt.direction_xz;
+            let vector = |direction: IVec2| Vec3::new(direction.x as f32, 0.0, direction.y as f32);
+            assert!((conveyor_model_rotation(&belt) * Vec3::X).abs_diff_eq(vector(flow), 1e-6));
+
+            let input_xz = IVec2::new(flow.y, -flow.x);
+            for output_connected in [false, true] {
+                belt.topology = BeltTopology::Curve {
+                    input_xz,
+                    output_connected,
+                };
+                assert!(
+                    (conveyor_model_rotation(&belt) * Vec3::Z).abs_diff_eq(vector(input_xz), 1e-6)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn missing_models_preserve_chest_contents_and_connected_belts() {
         let (mut app, builder) = construction_app();
         app.add_plugins((
@@ -294,8 +378,14 @@ mod tests {
         );
         assert_eq!(world.get::<WorldAssetRoot>(first).unwrap().0, previous);
         assert!(world.get::<ModelPlaceholder>(first).is_none());
-        assert!(world.get::<ConveyorBelt>(first).unwrap().segment == ConveyorSegment::Start);
-        assert!(world.get::<ConveyorBelt>(last).unwrap().segment == ConveyorSegment::End);
+        assert_eq!(
+            world.get::<ConveyorBelt>(first).unwrap().topology,
+            BeltTopology::Straight(ConveyorSegment::Start)
+        );
+        assert_eq!(
+            world.get::<ConveyorBelt>(last).unwrap().topology,
+            BeltTopology::Straight(ConveyorSegment::End)
+        );
         assert_eq!(world.get::<Transform>(cube).unwrap().translation.y, 0.0);
         let cube_mesh = world.get::<Children>(cube).unwrap()[0];
         assert!(world.get::<Mesh3d>(cube_mesh).is_some());
