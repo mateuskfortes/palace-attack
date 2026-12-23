@@ -5,6 +5,7 @@ mod camera;
 mod debug_inventory;
 mod input;
 mod movement;
+mod tools;
 
 use bevy::{prelude::*, ui::IsDefaultUiCamera};
 
@@ -14,10 +15,11 @@ use crate::{
 };
 
 pub(crate) use self::input::LocalInput;
+pub(crate) use self::tools::{BuildToolState, ToolId, Toolbelt};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PlayerControls;
-use super::{PLAYER_HEIGHT, factory::inventory::Inventory};
+use super::{PLAYER_HEIGHT, factory::inventory::Inventory, world::terrain_edit::TerrainDirection};
 
 pub(super) struct PlayerPlugin;
 
@@ -113,6 +115,9 @@ fn spawn(mut commands: Commands) {
             Name::new("Jogador local"),
             inventory,
             LocalInput::default(),
+            Toolbelt::default(),
+            BuildToolState::default(),
+            TerrainDirection::default(),
             PlayerAim::default(),
             movement::VerticalMotion::default(),
             Transform::default(),

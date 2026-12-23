@@ -253,6 +253,7 @@ fn face_target_places_a_volume_adjacent_to_the_hit_side() {
             cell: UVec3::new(10, 0, 10),
             normal: IVec3::X,
             entity: Some(Entity::PLACEHOLDER),
+            terrain_y: None,
         },
     )
     .unwrap();
@@ -269,6 +270,7 @@ fn ground_target_places_the_base_on_level_zero() {
             cell: UVec3::new(16, 0, 16),
             normal: IVec3::Y,
             entity: None,
+            terrain_y: Some(0.0),
         },
     )
     .unwrap();

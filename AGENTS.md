@@ -58,6 +58,7 @@ Crie arquivos quando houver código, recursos ou documentação para eles. Para 
 - `screens/settings.rs` compõe as abas de configuração; implemente cada categoria em `screens/settings/<categoria>.rs` e mantenha seus valores de runtime fora da apresentação.
 - Ofereça no controle Xbox todas as ações de construção disponíveis no teclado e mostre os atalhos na interface.
 - Leia o controle por `ActiveGamepad` e respeite o foco da janela. Mantenha os atalhos e transições na entrada local e na UI. Envie comandos por entidade à simulação.
+- Mantenha a seleção comum de ferramentas em `screens/in_game/build_controls.rs` e o comportamento de cada ferramenta em `screens/in_game/build_controls/<ferramenta>.rs`. Cada módulo cuida do próprio estado, atalhos específicos, apresentação e envio de comandos para a simulação. Guarde a ferramenta ativa e os estados por jogador.
 - Consulte [atalhos e telas](docs/technical/mecanicas.md#atalhos-e-telas) e [inventário](docs/technical/mecanicas.md#inventário-e-itens-de-depuração).
 
 ## Assets

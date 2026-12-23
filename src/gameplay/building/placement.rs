@@ -176,6 +176,7 @@ mod tests {
             cell: UVec3::new(last_x, 0, 10),
             normal: IVec3::X,
             entity: Some(Entity::PLACEHOLDER),
+            terrain_y: None,
         };
 
         assert!(selected_placement(BuildKind::Conveyor, 0, hit).is_none());

@@ -3,6 +3,8 @@ pub(crate) mod grid;
 mod grid_debug;
 pub(super) mod spawning;
 mod terrain;
+pub(crate) mod terrain_edit;
+mod terrain_visuals;
 pub(super) mod walkable_index;
 
 pub(super) use walkable_index::WalkableIndex;
@@ -46,6 +48,8 @@ impl Plugin for WorldPlugin {
         app.init_resource::<grid_debug::GridDebug>()
             .init_resource::<grid::GridDebugLayer>()
             .init_resource::<WalkableIndex>()
+            .init_resource::<terrain_visuals::TerrainChanges>()
+            .add_observer(terrain_edit::apply)
             .add_systems(
                 Update,
                 walkable_index::sync.before(super::player::PlayerControls),
@@ -56,11 +60,21 @@ impl Plugin for WorldPlugin {
             )
             .add_systems(
                 OnExit(crate::screens::Screen::InGame),
-                |mut commands: Commands, mut grid: ResMut<grid::WorldGrid>| {
+                |mut commands: Commands,
+                 mut grid: ResMut<grid::WorldGrid>,
+                 mut changes: ResMut<terrain_visuals::TerrainChanges>| {
                     commands.remove_resource::<spawning::BuildArea>();
                     commands.remove_resource::<super::collision::MovementBounds>();
+                    commands.remove_resource::<terrain_visuals::TerrainVisuals>();
+                    *changes = default();
                     grid.terrain = None;
                 },
+            )
+            .add_systems(
+                PostUpdate,
+                terrain_visuals::refresh
+                    .before(TransformSystems::Propagate)
+                    .run_if(in_state(crate::screens::Screen::InGame)),
             )
             .add_systems(
                 Update,

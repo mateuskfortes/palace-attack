@@ -245,6 +245,7 @@ pub(super) struct GridCell {
     aim_top_fraction: f32,
     supports_construction: bool,
     depends_on_support_below: bool,
+    depends_on_terrain: bool,
 }
 
 #[derive(Component)]
@@ -261,11 +262,12 @@ impl GridPlacement {
 
 #[derive(Clone, Copy)]
 pub(crate) struct GridRayHit {
-    /// Occupied cell hit, or the cell on the floor plane when `entity` is `None`.
+    /// Occupied cell hit, or the terrain column with its height rounded up to a grid level.
     pub(crate) cell: UVec3,
     /// Outward normal of the face hit. Ground points upward.
     pub(crate) normal: IVec3,
     pub(crate) entity: Option<Entity>,
+    pub(crate) terrain_y: Option<f32>,
 }
 
 #[derive(Resource, Default)]
@@ -311,6 +313,7 @@ impl WorldGrid {
                     entity,
                     supports_construction,
                     depends_on_support_below: false,
+                    depends_on_terrain: false,
                     aim_top_fraction: if cell.y - pose.start.y + 1 == footprint.size.y {
                         footprint.aim_top_fraction
                     } else {
@@ -323,14 +326,15 @@ impl WorldGrid {
 
         for &support in &footprint.support_cells {
             let cell = pose.cell(support, footprint);
-            if !self.terrain_supports(cell) {
-                let (layer, slot) = address(cell);
-                self.layers
-                    .get_mut(&layer)
-                    .and_then(|layer| layer.get_mut(slot))
-                    .expect("o ponto de apoio pertence ao footprint colocado")
-                    .depends_on_support_below = true;
-            }
+            let on_terrain = self.terrain_supports(cell);
+            let (layer, slot) = address(cell);
+            let placed = self
+                .layers
+                .get_mut(&layer)
+                .and_then(|layer| layer.get_mut(slot))
+                .expect("o ponto de apoio pertence ao footprint colocado");
+            placed.depends_on_support_below = !on_terrain;
+            placed.depends_on_terrain = on_terrain;
         }
 
         Ok(entity)
@@ -406,6 +410,25 @@ impl WorldGrid {
 
     pub(crate) fn entity_at(&self, cell: UVec3) -> Option<Entity> {
         self.occupant(cell).map(|occupant| occupant.entity)
+    }
+
+    pub(super) fn terrain_change_blocks_building(
+        &self,
+        column: UVec2,
+        before: [f32; 4],
+        after: [f32; 4],
+    ) -> bool {
+        if before == after {
+            return false;
+        }
+        let first = (before.into_iter().fold(0.0, f32::max) / CELL_SIZE).ceil() as u32;
+        let end = (after.into_iter().fold(0.0, f32::max) / CELL_SIZE).ceil() as u32;
+        // A valid placement starts at or above the old terrain. Only newly covered
+        // levels and the old terrain support level can affect it.
+        (first..end).any(|y| self.entity_at(UVec3::new(column.x, y, column.y)).is_some())
+            || self
+                .occupant(UVec3::new(column.x, first, column.y))
+                .is_some_and(|cell| cell.depends_on_terrain)
     }
 }
 

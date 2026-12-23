@@ -29,7 +29,21 @@ pub(super) fn walk(
 ) {
     let dt = time.delta_secs().min(0.05);
     for (input, mut body, mut vertical) in &mut players {
-        move_horizontally(&mut body, input.movement, bounds.as_deref(), dt);
+        let reach = if vertical.grounded {
+            STEP_HEIGHT
+        } else {
+            0.001
+        };
+        move_horizontally(
+            &mut body,
+            input.movement,
+            bounds.as_deref(),
+            dt,
+            |next, feet| {
+                grid.terrain_height(next)
+                    .is_none_or(|height| height <= feet + reach)
+            },
+        );
 
         let feet = body.translation;
         let ground_heights = walkable_index
@@ -46,13 +60,16 @@ fn move_horizontally(
     movement: Vec2,
     bounds: Option<&MovementBounds>,
     dt: f32,
+    can_step: impl FnOnce(Vec2, f32) -> bool,
 ) {
     let direction = body.rotation * Vec3::new(movement.x, 0.0, -movement.y);
     debug_assert!(direction.is_finite() && direction.y.abs() < 0.0001);
     let next = body.translation.xz() + direction.xz() * WALK_SPEED * dt;
     let next = bounds.map_or(next, |bounds| bounds.resolve(next, PLAYER_RADIUS));
-    body.translation.x = next.x;
-    body.translation.z = next.y;
+    if can_step(next, body.translation.y) {
+        body.translation.x = next.x;
+        body.translation.z = next.y;
+    }
 }
 
 impl VerticalMotion {

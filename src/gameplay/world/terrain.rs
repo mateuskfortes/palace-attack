@@ -45,16 +45,33 @@ impl Terrain {
         peak * slope * slope * (3.0 - 2.0 * slope)
     }
 
-    fn world_xz(sample: UVec2) -> Vec2 {
+    pub(super) fn world_xz(sample: UVec2) -> Vec2 {
         sample.as_vec2() * CELL_SIZE - Vec2::splat(GRID_WIDTH * 0.5)
     }
 
-    fn height(&self, sample: UVec2) -> f32 {
-        self.heights[sample.y as usize * SAMPLE_SIDE + sample.x as usize]
+    fn index(sample: UVec2) -> usize {
+        sample.y as usize * SAMPLE_SIDE + sample.x as usize
+    }
+
+    pub(super) fn height(&self, sample: UVec2) -> f32 {
+        self.heights[Self::index(sample)]
+    }
+
+    pub(super) fn set_height(&mut self, sample: UVec2, height: f32) -> bool {
+        let current = &mut self.heights[Self::index(sample)];
+        if *current == height {
+            return false;
+        }
+        *current = height;
+        true
+    }
+
+    pub(super) fn samples(cell: UVec2) -> [UVec2; 4] {
+        [cell, cell + UVec2::X, cell + UVec2::Y, cell + UVec2::ONE]
     }
 
     pub(super) fn corners(&self, cell: UVec2) -> [f32; 4] {
-        [cell, cell + UVec2::X, cell + UVec2::Y, cell + UVec2::ONE].map(|point| self.height(point))
+        Self::samples(cell).map(|point| self.height(point))
     }
 
     fn triangles([a, b, c, d]: [f32; 4]) -> [(f32, Vec2); 2] {
@@ -65,16 +82,23 @@ impl Terrain {
         ]
     }
 
-    pub(super) fn height_at(&self, position: Vec2) -> Option<f32> {
+    pub(super) fn locate(position: Vec2) -> Option<(UVec2, Vec2)> {
         let local = (position + Vec2::splat(GRID_WIDTH * 0.5)) / CELL_SIZE;
         if !local.cmpge(Vec2::ZERO).all() || !local.cmple(Vec2::splat(GRID_SIDE as f32)).all() {
             return None;
         }
         let cell = local.as_uvec2().min(UVec2::splat(GRID_SIDE - 1));
-        let offset = local - cell.as_vec2();
-        let (height, gradient) =
-            Self::triangles(self.corners(cell))[usize::from(offset.element_sum() > 1.0)];
-        Some(height + gradient.dot(offset))
+        Some((cell, local - cell.as_vec2()))
+    }
+
+    pub(super) fn interpolate(corners: [f32; 4], offset: Vec2) -> f32 {
+        let (height, gradient) = Self::triangles(corners)[usize::from(offset.element_sum() > 1.0)];
+        height + gradient.dot(offset)
+    }
+
+    pub(super) fn height_at(&self, position: Vec2) -> Option<f32> {
+        let (cell, offset) = Self::locate(position)?;
+        Some(Self::interpolate(self.corners(cell), offset))
     }
 
     pub(super) fn ray_height(

@@ -1,5 +1,5 @@
 use bevy::{
-    input::mouse::{MouseScrollUnit, MouseWheel},
+    input::mouse::MouseWheel,
     input_focus::tab_navigation::TabIndex,
     prelude::*,
     ui_widgets::{Activate, observe},
@@ -7,10 +7,7 @@ use bevy::{
 
 use crate::{
     controls::ActiveGamepad,
-    gameplay::{
-        building::{BuildKind, PlaceBuilding, RemoveBuilding},
-        player::{LocalInput, LocalSession, PlayerControls},
-    },
+    gameplay::player::{LocalInput, LocalSession, PlayerControls, ToolId, Toolbelt},
     screens::{
         InGameOverlay, Screen,
         menu_button::{MenuButton, menu_button},
@@ -18,69 +15,51 @@ use crate::{
     },
 };
 
+mod build;
+mod demolish;
+mod terrain;
+
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(
-        OnEnter(Screen::InGame),
-        (reset_selection, spawn_build_controls),
-    )
-    .add_systems(
-        Update,
-        (build_hotkeys.after(PlayerControls), refresh_build_controls)
-            .chain()
-            .run_if(in_state(Screen::InGame))
-            .run_if(in_state(InGameOverlay::Playing)),
-    )
-    .add_systems(
-        PostUpdate,
-        update_build_controls_visibility.run_if(in_state(Screen::InGame)),
-    )
-    .add_observer(apply_build_action);
-}
-
-#[derive(Resource, Default)]
-pub(super) struct BuildSelection {
-    pub(super) kind: BuildKind,
-    pub(super) quarter_turns: u8,
-    pub(super) tool: Tool,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Tool {
-    #[default]
-    Build,
-    Demolish,
-}
-
-impl Tool {
-    const ORDER: [Self; 2] = [Self::Build, Self::Demolish];
-
-    fn cycle(self, step: isize) -> Self {
-        let index = Self::ORDER.iter().position(|&tool| tool == self).unwrap();
-        Self::ORDER[(index as isize + step).rem_euclid(Self::ORDER.len() as isize) as usize]
-    }
-}
-
-fn reset_selection(mut commands: Commands) {
-    commands.insert_resource(BuildSelection::default());
+    build::plugin(app);
+    demolish::plugin(app);
+    terrain::plugin(app);
+    app.add_systems(OnEnter(Screen::InGame), spawn_tool_controls)
+        .add_systems(
+            Update,
+            (tool_hotkeys, refresh_tool_controls)
+                .chain()
+                .after(PlayerControls)
+                .run_if(in_state(Screen::InGame))
+                .run_if(in_state(InGameOverlay::Playing)),
+        )
+        .add_systems(
+            PostUpdate,
+            update_tool_controls_visibility.run_if(in_state(Screen::InGame)),
+        )
+        .add_observer(select_tool);
 }
 
 #[derive(Clone, Copy, Component, Event)]
-enum BuildAction {
-    Select(BuildKind),
-    SelectTool(Tool),
-    CyclePiece { forward: bool },
-    Apply,
-    Rotate,
+enum ToolAction {
+    Select(ToolId),
+    Cycle { step: isize },
+    Use,
+    Adjust,
 }
 
-const BUILD_PIECES: [BuildKind; 4] = [
-    BuildKind::Conveyor,
-    BuildKind::Chest,
-    BuildKind::Collector,
-    BuildKind::WoodCube,
-];
+#[derive(Clone, Copy, Event)]
+pub(super) struct UseTool(pub(super) Entity);
 
-fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
+#[derive(Event)]
+struct AdjustTool(Entity);
+
+#[derive(Component)]
+struct ToolOnly(ToolId);
+
+#[derive(Component)]
+struct ToolControls;
+
+fn spawn_tool_controls(mut commands: Commands, assets: Res<AssetServer>) {
     let font: Handle<Font> = assets.load("fonts/DejaVuSans.ttf");
     commands
         .spawn((
@@ -100,34 +79,34 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
                 ..default()
             },
             BackgroundColor(palette::SURFACE.with_alpha(0.94)),
-            BuildControls,
+            ToolControls,
             DespawnOnExit(Screen::InGame),
         ))
         .with_children(|root| {
-            let tools = [
-                ("Construção · Q / LB", BuildAction::SelectTool(Tool::Build)),
-                (
-                    "Demolição · E / RB",
-                    BuildAction::SelectTool(Tool::Demolish),
-                ),
-            ];
-            let pieces = BUILD_PIECES.map(|kind| (kind.label(), BuildAction::Select(kind)));
-            let actions = [
-                ("Usar · Clique / C / RT", BuildAction::Apply),
-                ("Girar · R / B", BuildAction::Rotate),
-            ];
-            for (index, (label, action)) in
-                tools.into_iter().chain(pieces).chain(actions).enumerate()
+            let tools = ToolId::ORDER.into_iter().map(|tool| {
+                let label = match tool {
+                    ToolId::Build => "Construção · Q",
+                    ToolId::Demolish => "Demolição · E",
+                    ToolId::Terrain => "Terreno · T",
+                };
+                (label, ToolAction::Select(tool))
+            });
+            for (index, (label, action)) in tools
+                .chain([("Usar · Clique / C / RT", ToolAction::Use)])
+                .enumerate()
             {
                 root.spawn((
                     menu_button(label, font.clone(), MenuButton::Secondary),
                     action,
                     TabIndex(index as i32),
-                    observe(on_build_control),
+                    observe(on_tool_control),
                 ));
             }
+            let first_specific = ToolId::ORDER.len() as i32 + 1;
+            build::spawn_controls(root, font.clone(), first_specific);
+            terrain::spawn_status(root, font.clone());
             root.spawn((
-                Text::new("Rodinha ou D-pad troca a peça · Q/E ou LB/RB troca a ferramenta"),
+                Text::new("LB/RB troca a ferramenta"),
                 TextFont {
                     font: font.clone().into(),
                     font_size: FontSize::Px(14.0),
@@ -142,77 +121,61 @@ fn spawn_build_controls(mut commands: Commands, assets: Res<AssetServer>) {
         });
 }
 
-fn on_build_control(event: On<Activate>, buttons: Query<&BuildAction>, mut commands: Commands) {
+fn on_tool_control(event: On<Activate>, buttons: Query<&ToolAction>, mut commands: Commands) {
     if let Ok(&action) = buttons.get(event.entity) {
         commands.trigger(action);
     }
 }
 
-fn apply_build_action(
-    action: On<BuildAction>,
-    mut selection: ResMut<BuildSelection>,
-    mut commands: Commands,
+fn select_tool(
+    action: On<ToolAction>,
+    mut players: Query<&mut Toolbelt>,
     overlay: Res<State<InGameOverlay>>,
     local: Option<Res<LocalSession>>,
+    mut commands: Commands,
 ) {
     if *overlay.get() != InGameOverlay::Playing {
         return;
     }
+    let Some(local) = local else { return };
+    let Ok(mut tools) = players.get_mut(local.player) else {
+        return;
+    };
     match *action {
-        BuildAction::CyclePiece { forward } if selection.tool == Tool::Build => {
-            if let Some(index) = BUILD_PIECES.iter().position(|&kind| kind == selection.kind) {
-                let step = if forward { 1 } else { -1 };
-                let next = (index as isize + step).rem_euclid(BUILD_PIECES.len() as isize);
-                selection.kind = BUILD_PIECES[next as usize];
-            }
-        }
-        BuildAction::SelectTool(tool) => selection.tool = tool,
-        BuildAction::Select(kind) if selection.tool == Tool::Build => selection.kind = kind,
-        BuildAction::Rotate if selection.tool == Tool::Build => {
-            selection.quarter_turns = (selection.quarter_turns + 1) % 4;
-        }
-        BuildAction::Apply => {
-            let Some(local) = local else { return };
-            match selection.tool {
-                Tool::Build => commands.trigger(PlaceBuilding {
-                    builder: local.player,
-                    kind: selection.kind,
-                    quarter_turns: selection.quarter_turns,
-                }),
-                Tool::Demolish => commands.trigger(RemoveBuilding {
-                    builder: local.player,
-                }),
-            }
-        }
-        _ => {}
+        ToolAction::Select(tool) => tools.active = tool,
+        ToolAction::Cycle { step } => tools.active = tools.active.cycle(step),
+        ToolAction::Use => commands.trigger(UseTool(local.player)),
+        ToolAction::Adjust => commands.trigger(AdjustTool(local.player)),
     }
 }
 
-#[derive(Component)]
-struct BuildControls;
-
-fn refresh_build_controls(
-    selection: Res<BuildSelection>,
-    mut previous: Local<Option<(Tool, BuildKind)>>,
-    mut buttons: Query<(&BuildAction, &mut Node)>,
+fn refresh_tool_controls(
+    local: Res<LocalSession>,
+    players: Query<&Toolbelt>,
+    mut previous: Local<Option<(Entity, ToolId)>>,
+    mut controls: Query<(&ToolOnly, &mut Node)>,
 ) {
-    let current = (selection.tool, selection.kind);
+    let Ok(tools) = players.get(local.player) else {
+        return;
+    };
+    let current = (local.player, tools.active);
     if *previous == Some(current) {
         return;
     }
     *previous = Some(current);
-    let build = selection.tool == Tool::Build;
-    for (action, node) in &mut buttons {
-        if matches!(action, BuildAction::Select(_) | BuildAction::Rotate) {
-            node.map_unchanged(|node| &mut node.display)
-                .set_if_neq(if build { Display::Flex } else { Display::None });
-        }
+    for (only, node) in &mut controls {
+        node.map_unchanged(|node| &mut node.display)
+            .set_if_neq(if tools.active == only.0 {
+                Display::Flex
+            } else {
+                Display::None
+            });
     }
 }
 
-fn update_build_controls_visibility(
+fn update_tool_controls_visibility(
     overlay: Res<State<InGameOverlay>>,
-    mut controls: Single<&mut Visibility, With<BuildControls>>,
+    mut controls: Single<&mut Visibility, With<ToolControls>>,
 ) {
     let visibility = if *overlay.get() == InGameOverlay::Playing {
         Visibility::Inherited
@@ -222,174 +185,56 @@ fn update_build_controls_visibility(
     controls.set_if_neq(visibility);
 }
 
-fn build_hotkeys(
+fn tool_hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     mut wheel: MessageReader<MouseWheel>,
     gamepad: ActiveGamepad,
     local: Res<LocalSession>,
     input: Query<&LocalInput>,
-    selection: Res<BuildSelection>,
+    players: Query<&Toolbelt>,
     mut commands: Commands,
 ) {
     let gamepad = gamepad.get();
+    if players.get(local.player).is_err() {
+        return;
+    }
     let previous = gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::LeftTrigger));
     let next = gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::RightTrigger));
     let step = isize::from(next) - isize::from(previous);
-    let tool = match (
+    let selected = match (
         keys.just_pressed(KeyCode::KeyQ),
         keys.just_pressed(KeyCode::KeyE),
+        keys.just_pressed(KeyCode::KeyT),
     ) {
-        (true, false) => Some(Tool::Build),
-        (false, true) => Some(Tool::Demolish),
-        _ if step != 0 => Some(selection.tool.cycle(step)),
+        (true, false, false) => Some(ToolId::Build),
+        (false, true, false) => Some(ToolId::Demolish),
+        (false, false, true) => Some(ToolId::Terrain),
+        _ if step != 0 => {
+            commands.trigger(ToolAction::Cycle { step });
+            None
+        }
         _ => None,
     };
-    if let Some(tool) = tool {
-        commands.trigger(BuildAction::SelectTool(tool));
+    if let Some(tool) = selected {
+        commands.trigger(ToolAction::Select(tool));
     }
-    let scroll_step = wheel
-        .read()
-        .filter_map(|event| match event.unit {
-            MouseScrollUnit::Line if event.y != 0.0 => Some(event.y.signum() as isize),
-            MouseScrollUnit::Pixel if event.y.abs() >= 24.0 => Some(event.y.signum() as isize),
-            _ => None,
-        })
-        .sum::<isize>()
-        .signum();
-    let previous = gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::DPadLeft));
-    let next = gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::DPadRight));
-    let step = isize::from(next) - isize::from(previous) + scroll_step;
-    if step != 0 {
-        commands.trigger(BuildAction::CyclePiece { forward: step > 0 });
+    let piece_step = build::piece_step(gamepad, wheel.read().map(|event| (event.unit, event.y)));
+    if piece_step != 0 {
+        commands.trigger(build::BuildAction::CyclePiece { step: piece_step });
     }
-    let actions = [
-        (
-            keys.just_pressed(KeyCode::KeyR)
-                || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::East)),
-            BuildAction::Rotate,
-        ),
-        (
-            keys.just_pressed(KeyCode::KeyC)
-                || input.get(local.player).is_ok_and(|input| input.use_tool)
-                || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::RightTrigger2)),
-            BuildAction::Apply,
-        ),
-    ];
-    for (pressed, action) in actions {
-        if pressed {
-            commands.trigger(action);
-        }
+    if keys.just_pressed(KeyCode::KeyR)
+        || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::East))
+    {
+        commands.trigger(ToolAction::Adjust);
+    }
+    if keys.just_pressed(KeyCode::KeyC)
+        || input.get(local.player).is_ok_and(|input| input.use_tool)
+        || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::RightTrigger2))
+    {
+        commands.trigger(ToolAction::Use);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy::input::touch::TouchPhase;
-
-    fn app_with_hotkeys() -> App {
-        let mut app = App::new();
-        app.add_plugins((
-            bevy::state::app::StatesPlugin,
-            crate::controls::ControlsPlugin,
-        ))
-        .init_state::<InGameOverlay>()
-        .init_resource::<BuildSelection>()
-        .init_resource::<ButtonInput<KeyCode>>()
-        .add_message::<MouseWheel>()
-        .add_observer(apply_build_action)
-        .add_systems(Update, build_hotkeys);
-        let player = app.world_mut().spawn_empty().id();
-        app.insert_resource(LocalSession {
-            player,
-            camera: player,
-        });
-        app
-    }
-
-    #[test]
-    fn only_vertical_scroll_changes_the_selected_piece() {
-        let mut app = app_with_hotkeys();
-        let window = app.world_mut().spawn_empty().id();
-        for (unit, y, expected) in [
-            (MouseScrollUnit::Line, 0.0, BuildKind::Conveyor),
-            (MouseScrollUnit::Line, -0.0, BuildKind::Conveyor),
-            (MouseScrollUnit::Pixel, 0.0, BuildKind::Conveyor),
-            (MouseScrollUnit::Pixel, 23.0, BuildKind::Conveyor),
-            (MouseScrollUnit::Line, 1.0, BuildKind::Chest),
-            (MouseScrollUnit::Pixel, -24.0, BuildKind::Conveyor),
-            (MouseScrollUnit::Line, -1.0, BuildKind::WoodCube),
-            (MouseScrollUnit::Line, 1.0, BuildKind::Conveyor),
-        ] {
-            app.world_mut().write_message(MouseWheel {
-                unit,
-                x: 32.0,
-                y,
-                window,
-                phase: TouchPhase::Moved,
-            });
-            app.update();
-            assert!(
-                app.world().resource::<BuildSelection>().kind == expected,
-                "{unit:?}, y={y}"
-            );
-        }
-    }
-
-    #[test]
-    fn toolbar_activation_dispatches_the_build_action() {
-        let mut app = app_with_hotkeys();
-        let button = app
-            .world_mut()
-            .spawn(BuildAction::Select(BuildKind::Collector))
-            .observe(on_build_control)
-            .id();
-        app.world_mut().trigger(Activate { entity: button });
-        app.world_mut().flush();
-
-        assert!(app.world().resource::<BuildSelection>().kind == BuildKind::Collector);
-    }
-
-    #[test]
-    fn hotkeys_rotate_and_use_the_tool_without_toolbar_buttons() {
-        let mut app = app_with_hotkeys();
-        let player = app.world().resource::<LocalSession>().player;
-
-        #[derive(Resource, Default)]
-        struct BuildRequests {
-            placed: Option<(Entity, BuildKind, u8)>,
-            removed: Option<Entity>,
-        }
-
-        app.init_resource::<BuildRequests>()
-            .add_observer(
-                |event: On<PlaceBuilding>, mut requests: ResMut<BuildRequests>| {
-                    requests.placed = Some((event.builder, event.kind, event.quarter_turns));
-                },
-            )
-            .add_observer(
-                |event: On<RemoveBuilding>, mut requests: ResMut<BuildRequests>| {
-                    requests.removed = Some(event.builder);
-                },
-            );
-
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        for key in [KeyCode::Digit4, KeyCode::KeyR, KeyCode::KeyC] {
-            keys.press(key);
-        }
-        app.update();
-        let placed = app.world().resource::<BuildRequests>().placed.unwrap();
-        assert!(placed == (player, BuildKind::Conveyor, 1));
-
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.reset_all();
-        for key in [KeyCode::KeyE, KeyCode::KeyC] {
-            keys.press(key);
-        }
-        app.update();
-        assert_eq!(
-            app.world().resource::<BuildRequests>().removed,
-            Some(player)
-        );
-    }
-}
+#[path = "build_controls_tests.rs"]
+mod tests;

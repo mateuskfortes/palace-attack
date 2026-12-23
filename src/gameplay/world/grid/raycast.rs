@@ -8,14 +8,29 @@ impl WorldGrid {
         max_distance: f32,
     ) -> Option<GridRayHit> {
         let direction = direction.normalize_or_zero();
-        if direction == Vec3::ZERO || max_distance <= 0.0 || !max_distance.is_finite() {
+        if !origin.is_finite()
+            || direction == Vec3::ZERO
+            || max_distance <= 0.0
+            || !max_distance.is_finite()
+        {
             return None;
         }
 
         let local = (origin + Vec3::new(GRID_WIDTH * 0.5, 0.0, GRID_WIDTH * 0.5)) / CELL_SIZE;
         let grid_direction = direction / CELL_SIZE;
-        let mut cell = local.floor().as_ivec3();
         let limits = IVec3::new(GRID_SIDE as i32, GRID_HEIGHT as i32, GRID_SIDE as i32);
+        let Some((mut entry, mut normal)) = grid_entry(local, grid_direction, limits, max_distance)
+        else {
+            return if self.terrain.is_none() {
+                self.ground_hit(origin, direction, max_distance)
+            } else {
+                None
+            };
+        };
+        let mut cell = (local + grid_direction * entry)
+            .floor()
+            .as_ivec3()
+            .clamp(IVec3::ZERO, limits - IVec3::ONE);
         let mut step = IVec3::ZERO;
         let mut delta = Vec3::splat(f32::INFINITY);
         let mut next = delta;
@@ -29,8 +44,6 @@ impl WorldGrid {
             }
         }
 
-        let mut entry = 0.0;
-        let mut normal = IVec3::ZERO;
         while cell.cmpge(IVec3::ZERO).all() && cell.cmplt(limits).all() {
             let axis = if next.x <= next.y && next.x <= next.z {
                 0
@@ -62,6 +75,7 @@ impl WorldGrid {
                     ),
                     normal: IVec3::Y,
                     entity: None,
+                    terrain_y: Some(height),
                 });
             }
 
@@ -104,6 +118,7 @@ impl WorldGrid {
             cell,
             normal,
             entity: Some(occupant.entity),
+            terrain_y: None,
         })
     }
 
@@ -127,8 +142,43 @@ impl WorldGrid {
             cell: UVec3::new(cell.x as u32, 0, cell.y as u32),
             normal: IVec3::Y,
             entity: None,
+            terrain_y: Some(0.0),
         })
     }
+}
+
+fn grid_entry(
+    origin: Vec3,
+    direction: Vec3,
+    limits: IVec3,
+    max_distance: f32,
+) -> Option<(f32, IVec3)> {
+    if origin.cmpge(Vec3::ZERO).all() && origin.cmplt(limits.as_vec3()).all() {
+        return Some((0.0, IVec3::ZERO));
+    }
+    let mut entry = 0.0;
+    let mut exit = max_distance;
+    let mut normal = IVec3::ZERO;
+    for axis in 0..3 {
+        let position = origin[axis];
+        let speed = direction[axis];
+        let end = limits[axis] as f32;
+        if speed == 0.0 {
+            if position < 0.0 || position >= end {
+                return None;
+            }
+            continue;
+        }
+        let near = -position / speed;
+        let far = (end - position) / speed;
+        if near.min(far) >= entry {
+            entry = near.min(far);
+            normal = IVec3::ZERO;
+            normal[axis] = if speed > 0.0 { -1 } else { 1 };
+        }
+        exit = exit.min(near.max(far));
+    }
+    (exit >= entry).then_some((entry, normal))
 }
 
 fn construction_hit_normal(
