@@ -12,9 +12,15 @@ use super::{
     change_sensitivity,
 };
 
-pub(super) fn switch_tab(gamepad: ActiveGamepad, mut active: ResMut<ActiveTab>) {
-    let previous = gamepad.just_pressed(GamepadButton::LeftTrigger);
-    let next = gamepad.just_pressed(GamepadButton::RightTrigger);
+pub(super) fn switch_tab(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    gamepad: ActiveGamepad,
+    mut active: ResMut<ActiveTab>,
+) {
+    let previous =
+        keyboard.just_pressed(KeyCode::PageUp) || gamepad.just_pressed(GamepadButton::LeftTrigger);
+    let next = keyboard.just_pressed(KeyCode::PageDown)
+        || gamepad.just_pressed(GamepadButton::RightTrigger);
     if previous == next {
         return;
     }

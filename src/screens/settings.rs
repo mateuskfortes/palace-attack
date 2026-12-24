@@ -88,6 +88,7 @@ impl Plugin for SettingsPlugin {
                     focus_active_tab,
                     sync_setting_focus.after(focus_active_tab),
                     controls::sync_values,
+                    layout::update_shortcuts,
                 ),
             )
             .add_systems(

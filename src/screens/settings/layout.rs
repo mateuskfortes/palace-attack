@@ -5,6 +5,8 @@ use bevy::{
     ui_widgets::observe,
 };
 
+use crate::controls::PromptDevice;
+
 use super::{
     ActiveTab, InGameOverlay, MenuButton, Screen, ScreenRoot, SettingsExitButton, SettingsOrigin,
     SettingsTab, SettingsTabButton, SettingsTabPage, controls, exit_settings, menu_button, palette,
@@ -84,15 +86,41 @@ fn spawn_settings(commands: &mut Commands, assets: &AssetServer, exit: SettingsO
             BackgroundColor(palette::SURFACE),
         ))
         .with_children(|card| {
-            card.spawn((
-                Text::new("Configurações"),
-                TextFont {
-                    font: title_font.into(),
-                    font_size: FontSize::Px(34.0),
-                    ..default()
-                },
-                TextColor(palette::TEXT),
-            ));
+            card.spawn(Node {
+                width: percent(100),
+                justify_content: JustifyContent::SpaceBetween,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(16),
+                row_gap: px(8),
+                ..default()
+            })
+            .with_children(|header| {
+                header.spawn((
+                    Text::new("Configurações"),
+                    TextFont {
+                        font: title_font.into(),
+                        font_size: FontSize::Px(34.0),
+                        ..default()
+                    },
+                    TextColor(palette::TEXT),
+                ));
+                header.spawn((
+                    SettingsShortcuts(exit),
+                    Text::default(),
+                    TextLayout::justify(Justify::Right),
+                    TextFont {
+                        font: font.clone().into(),
+                        font_size: FontSize::Px(16.0),
+                        ..default()
+                    },
+                    TextColor(palette::TEXT),
+                    Node {
+                        margin: UiRect::left(Val::Auto),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ));
+            });
 
             card.spawn(Node {
                 width: percent(100),
@@ -140,26 +168,10 @@ fn spawn_settings(commands: &mut Commands, assets: &AssetServer, exit: SettingsO
             card.spawn(Node {
                 width: percent(100),
                 flex_direction: FlexDirection::Row,
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                column_gap: px(16),
+                justify_content: JustifyContent::FlexEnd,
                 ..default()
             })
             .with_children(|footer| {
-                footer.spawn((
-                    Text::new(match exit {
-                        SettingsOrigin::MainMenu => "LB / RB muda de aba · ESC volta ao menu",
-                        SettingsOrigin::ResumeGame => {
-                            "LB / RB muda de aba · ESC / START / B volta ao jogo"
-                        }
-                    }),
-                    TextFont {
-                        font: font.clone().into(),
-                        font_size: FontSize::Px(14.0),
-                        ..default()
-                    },
-                    TextColor(palette::TEXT),
-                ));
                 footer.spawn((
                     menu_button(
                         match exit {
@@ -207,4 +219,44 @@ fn spawn_placeholder_page(
                 TextColor(palette::TEXT),
             ));
         });
+}
+
+#[derive(Component)]
+pub(super) struct SettingsShortcuts(SettingsOrigin);
+
+pub(super) fn update_shortcuts(
+    device: Res<PromptDevice>,
+    active: Res<ActiveTab>,
+    mut hints: Query<(&SettingsShortcuts, &mut Text)>,
+) {
+    for (origin, mut text) in &mut hints {
+        let tabs = match *device {
+            PromptDevice::KeyboardMouse => "[PgUp / PgDn] Trocar aba",
+            PromptDevice::Xbox => "[LB / RB] Trocar aba",
+        };
+        let page = match (active.0, *device) {
+            (SettingsTab::Controls, PromptDevice::KeyboardMouse) => {
+                "\n[↑ / ↓] Navegar  [← / →] Ajustar"
+            }
+            (SettingsTab::Controls, PromptDevice::Xbox) => {
+                "\n[D-pad ↑ / ↓] Navegar  [← / →] Ajustar"
+            }
+            _ => "",
+        };
+        let back = match (*device, origin.0) {
+            (PromptDevice::KeyboardMouse, _) => "\n[Esc] Voltar",
+            (PromptDevice::Xbox, SettingsOrigin::MainMenu) => "\n[B] Voltar",
+            (PromptDevice::Xbox, SettingsOrigin::ResumeGame) => "\n[B / Menu] Voltar ao jogo",
+        };
+        if text
+            .strip_prefix(tabs)
+            .and_then(|tail| tail.strip_prefix(page))
+            != Some(back)
+        {
+            text.clear();
+            text.push_str(tabs);
+            text.push_str(page);
+            text.push_str(back);
+        }
+    }
 }

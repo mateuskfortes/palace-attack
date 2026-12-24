@@ -8,10 +8,13 @@ use crate::{
             terrain_edit::{EditTerrain, TerrainBlock, TerrainDirection, terrain_preview},
         },
     },
-    screens::{InGameOverlay, Screen, palette},
+    screens::{InGameOverlay, Screen},
 };
 
-use super::{AdjustTool, ToolOnly, UseTool};
+use super::{
+    AdjustTool, UseTool,
+    layout::{TerrainFeedback, ToolPreview},
+};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(toggle_direction)
@@ -19,30 +22,10 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             PostUpdate,
             show_preview
+                .in_set(ToolPreview)
                 .run_if(in_state(Screen::InGame))
                 .run_if(in_state(InGameOverlay::Playing)),
         );
-}
-
-#[derive(Component)]
-struct TerrainStatus;
-
-pub(super) fn spawn_status(root: &mut ChildSpawnerCommands, font: Handle<Font>) {
-    root.spawn((
-        TerrainStatus,
-        ToolOnly(ToolId::Terrain),
-        Text::new("Abaixar · R / B alterna"),
-        TextFont {
-            font: font.into(),
-            font_size: FontSize::Px(14.0),
-            ..default()
-        },
-        TextColor(palette::TEXT),
-        Node {
-            display: Display::None,
-            ..default()
-        },
-    ));
 }
 
 fn toggle_direction(
@@ -79,7 +62,7 @@ fn show_preview(
     grid: Res<WorldGrid>,
     tools: Query<(&Toolbelt, &TerrainDirection)>,
     players: Query<(&Transform, &PlayerAim)>,
-    mut status: Single<&mut Text, With<TerrainStatus>>,
+    mut status: Single<&mut Text, With<TerrainFeedback>>,
     mut gizmos: Gizmos,
 ) {
     let Ok((tools, &direction)) = tools.get(local.player) else {
@@ -104,21 +87,24 @@ fn show_preview(
     });
     let label = if let Some(target) = target {
         let (color, reason) = match target.blocked {
-            None => (Color::srgb(0.24, 0.84, 0.58), ""),
+            None => (Color::srgb(0.24, 0.84, 0.58), None),
             Some(reason) => (
                 Color::srgb(0.94, 0.28, 0.30),
-                match reason {
-                    TerrainBlock::Limit => " · Limite atingido",
-                    TerrainBlock::Building => " · Construção no caminho",
-                    TerrainBlock::Player => " · Jogador no caminho",
-                },
+                Some(match reason {
+                    TerrainBlock::Limit => "Limite atingido",
+                    TerrainBlock::Building => "Construção no caminho",
+                    TerrainBlock::Player => "Jogador no caminho",
+                }),
             ),
         };
         let outline = [0, 1, 3, 2, 0].map(|index| target.outline[index] + Vec3::Y * 0.02);
         gizmos.linestrip(outline, color);
-        format!("{mode} · Y = {}{reason} · R / B alterna", target.level)
+        match reason {
+            Some(reason) => reason.to_owned(),
+            None => format!("{mode} para {} m", target.level),
+        }
     } else {
-        format!("{mode} · Mire no solo · R / B alterna")
+        "Mire no solo".to_owned()
     };
     status.set_if_neq(Text::new(label));
 }

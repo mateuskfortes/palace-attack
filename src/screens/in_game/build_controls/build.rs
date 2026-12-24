@@ -12,7 +12,7 @@ use crate::{
             placement::{selected_placement, target_from_aim},
         },
         player::{BuildToolState, LocalSession, PlayerAim, ToolId, Toolbelt},
-        world::grid::{CELL_SIZE, GridDebugLayer, WorldGrid},
+        world::grid::{CELL_SIZE, GridDebugLayer, PlacementError, WorldGrid},
     },
     screens::{
         InGameOverlay, Screen,
@@ -20,7 +20,10 @@ use crate::{
     },
 };
 
-use super::{AdjustTool, ToolAction, ToolOnly, UseTool, on_tool_control};
+use super::{
+    AdjustTool, UseTool,
+    layout::{BuildFeedback, ToolPreview},
+};
 
 const PIECES: [BuildKind; 4] = [
     BuildKind::Conveyor,
@@ -40,7 +43,12 @@ pub(super) fn plugin(app: &mut App) {
         .add_observer(rotate)
         .add_observer(use_tool)
         .add_systems(OnEnter(Screen::InGame), spawn_preview)
-        .add_systems(PostUpdate, update_preview.run_if(in_state(Screen::InGame)));
+        .add_systems(
+            PostUpdate,
+            update_preview
+                .in_set(ToolPreview)
+                .run_if(in_state(Screen::InGame)),
+        );
 }
 
 pub(super) fn piece_step(
@@ -69,28 +77,11 @@ pub(super) fn spawn_controls(
         root.spawn((
             menu_button(kind.label(), font.clone(), MenuButton::Secondary),
             BuildAction::Select(kind),
-            ToolOnly(ToolId::Build),
             TabIndex(start_index + index as i32),
             observe(on_build_control),
-        ));
+        ))
+        .insert(super::layout::selector_style());
     }
-    root.spawn((
-        menu_button("Girar · R / B", font.clone(), MenuButton::Secondary),
-        ToolAction::Adjust,
-        ToolOnly(ToolId::Build),
-        TabIndex(start_index + PIECES.len() as i32),
-        observe(on_tool_control),
-    ));
-    root.spawn((
-        Text::new("Rodinha ou D-pad troca a peça"),
-        TextFont {
-            font: font.into(),
-            font_size: FontSize::Px(14.0),
-            ..default()
-        },
-        TextColor(crate::screens::palette::TEXT.with_alpha(0.72)),
-        ToolOnly(ToolId::Build),
-    ));
 }
 
 fn on_build_control(event: On<Activate>, buttons: Query<&BuildAction>, mut commands: Commands) {
@@ -225,6 +216,7 @@ fn update_preview(
     grid: Res<WorldGrid>,
     mut debug_layer: ResMut<GridDebugLayer>,
     builders: Query<(&Transform, &PlayerAim), Without<BuildPreview>>,
+    mut feedback: Single<&mut Text, With<BuildFeedback>>,
     preview: Single<
         (
             &mut Transform,
@@ -249,11 +241,13 @@ fn update_preview(
         target_from_aim(&grid, origin, direction)
     });
     let Some(target) = target else {
+        set_feedback(&mut feedback, "");
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
     let Some((footprint, pose)) = selected_placement(state.kind, state.quarter_turns, target)
     else {
+        set_feedback(&mut feedback, "Fora da área de construção");
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
@@ -271,15 +265,30 @@ fn update_preview(
     if mesh.0 != next_mesh {
         mesh.0 = next_mesh;
     }
-    let next_material = if grid.can_place(footprint, pose) {
-        assets.valid.clone()
-    } else {
-        assets.invalid.clone()
+    let (next_material, message) = match grid.validate_placement(footprint, pose) {
+        Ok(()) => (&assets.valid, ""),
+        Err(error) => (
+            &assets.invalid,
+            match error {
+                PlacementError::Occupied => "Espaço ocupado",
+                PlacementError::Unsupported => "Falta apoio",
+                PlacementError::OutsideGrid => "Fora da área de construção",
+                _ => "Posição inválida",
+            },
+        ),
     };
-    if material.0 != next_material {
-        material.0 = next_material;
+    set_feedback(&mut feedback, message);
+    if &material.0 != next_material {
+        material.0 = next_material.clone();
     }
     visibility.set_if_neq(Visibility::Visible);
+}
+
+fn set_feedback(text: &mut Text, message: &str) {
+    if text.as_str() != message {
+        text.clear();
+        text.push_str(message);
+    }
 }
 
 #[cfg(test)]

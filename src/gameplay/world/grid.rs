@@ -281,6 +281,7 @@ impl WorldGrid {
         self.terrain.as_ref()?.height_at(position)
     }
 
+    #[cfg(test)]
     pub(crate) fn can_place(&self, footprint: &Footprint, pose: GridPose) -> bool {
         self.validate_placement(footprint, pose).is_ok()
     }
@@ -340,7 +341,7 @@ impl WorldGrid {
         Ok(entity)
     }
 
-    fn validate_placement(
+    pub(crate) fn validate_placement(
         &self,
         footprint: &Footprint,
         pose: GridPose,

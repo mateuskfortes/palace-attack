@@ -55,19 +55,6 @@ pub(super) fn spawn_page(parent: &mut ChildSpawnerCommands<'_>, font: Handle<Fon
                 1,
                 font.clone(),
             );
-            page.spawn((
-                Text::new("↑/↓ seleciona configuração · ←/→ ajusta o valor · A aumenta"),
-                TextFont {
-                    font: font.into(),
-                    font_size: FontSize::Px(15.0),
-                    ..default()
-                },
-                TextColor(palette::TEXT),
-                Node {
-                    margin: UiRect::top(px(8)),
-                    ..default()
-                },
-            ));
         });
 }
 

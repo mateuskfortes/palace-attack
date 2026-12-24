@@ -10,11 +10,7 @@ pub(crate) struct StorageChest;
 #[derive(Component)]
 pub(crate) struct OpenChest(pub(crate) Entity);
 
-pub(in crate::gameplay::factory) fn aimed_entity(
-    grid: &WorldGrid,
-    body: &Transform,
-    aim: &PlayerAim,
-) -> Option<Entity> {
+pub(crate) fn aimed_entity(grid: &WorldGrid, body: &Transform, aim: &PlayerAim) -> Option<Entity> {
     let (origin, direction) = aim.ray(body);
     grid.raycast(origin, direction, 2.5)?.entity
 }
