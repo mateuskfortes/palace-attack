@@ -24,6 +24,19 @@ Execute o jogo na raiz do repositório.
 cargo run --locked
 ```
 
+## Como rodar no Windows x64
+
+Instale as [Ferramentas de Build do Visual Studio](https://visualstudio.microsoft.com/downloads/) com a carga de trabalho **Desenvolvimento para desktop com C++**, incluindo o compilador MSVC para x64 e o SDK do Windows. Use [Rust](https://rust-lang.org/tools/install/) 1.97.1 ou mais recente com a toolchain `x86_64-pc-windows-msvc`.
+
+No PowerShell, execute os comandos na raiz do repositório para que o jogo encontre os arquivos em `assets/`.
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-msvc
+cargo +stable-x86_64-pc-windows-msvc run --locked
+```
+
+## Primeira partida
+
 Selecione **Novo jogo**. O perfil de desenvolvimento começa com madeira no inventário para testar as transferências. No perfil release, o inventário inicial fica vazio.
 
 ## Controles
