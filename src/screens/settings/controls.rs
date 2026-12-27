@@ -148,6 +148,11 @@ fn adjust_sensitivity(
         return;
     };
     change_sensitivity(step.0, step.1, &mut sensitivity);
+    debug!(
+        mouse = sensitivity.mouse,
+        gamepad = sensitivity.gamepad,
+        "Sensibilidade atualizada"
+    );
 }
 
 pub(super) fn sync_values(

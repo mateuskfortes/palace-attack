@@ -135,6 +135,11 @@ fn start_loading(
     mut next: ResMut<NextState<Screen>>,
 ) {
     let mut remaining: VecDeque<_> = models.scenes_for_warmup().into_iter().collect();
+    debug!(
+        render_available = render.available,
+        models = remaining.len(),
+        "Aquecimento solicitado"
+    );
     if !render.available || remaining.is_empty() {
         next.set(Screen::InGame);
         return;
@@ -171,6 +176,13 @@ fn advance_loading(
     warmup.incomplete |= warmup.active.len() < previous_count;
     let action = warmup.progress.advance(readiness, render.pipelines_idle);
 
+    trace!(
+        ?action,
+        pending,
+        remaining = warmup.remaining.len(),
+        pipelines_idle = render.pipelines_idle,
+        "Progresso do aquecimento"
+    );
     if action != BatchAction::Complete {
         let advanced = match action {
             BatchAction::Frame => {

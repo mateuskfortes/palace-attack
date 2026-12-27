@@ -134,5 +134,6 @@ fn spawn(mut commands: Commands) {
             ChildOf(player),
         ))
         .id();
+    debug!(?player, ?camera, "Jogador e câmera criados");
     commands.insert_resource(LocalSession { player, camera });
 }

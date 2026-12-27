@@ -25,10 +25,10 @@ pub(super) fn walk(
     bounds: Option<Res<MovementBounds>>,
     walkable_index: Res<WalkableIndex>,
     fixed_surfaces: Query<(&WalkableSurface, &GlobalTransform)>,
-    mut players: Query<(&LocalInput, &mut Transform, &mut VerticalMotion)>,
+    mut players: Query<(Entity, &LocalInput, &mut Transform, &mut VerticalMotion)>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    for (input, mut body, mut vertical) in &mut players {
+    for (entity, input, mut body, mut vertical) in &mut players {
         let reach = if vertical.grounded {
             STEP_HEIGHT
         } else {
@@ -52,6 +52,7 @@ pub(super) fn walk(
             .filter_map(|(surface, transform)| surface.height_at(transform, feet.x, feet.z))
             .chain(grid.terrain_height(feet.xz()));
         body.translation.y = vertical.step(feet.y, input.jump, dt, ground_heights);
+        trace!(?entity, position = ?body.translation, rotation = ?body.rotation, grounded = vertical.grounded, vertical_speed = vertical.speed, dt, "Movimento resolvido");
     }
 }
 

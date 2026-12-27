@@ -11,7 +11,7 @@ use super::{
 const REACH: f32 = 8.0;
 const MAX_LEVEL: i32 = GRID_HEIGHT as i32 - 1;
 
-#[derive(Component, Clone, Copy, Default)]
+#[derive(Component, Debug, Clone, Copy, Default)]
 pub(crate) enum TerrainDirection {
     #[default]
     Lower,
@@ -130,10 +130,14 @@ pub(super) fn apply(
     players: Query<(&Transform, &PlayerAim, Option<&Toolbelt>)>,
     mut changes: ResMut<TerrainChanges>,
 ) {
-    let Ok((body, aim, Some(tools))) = players.get(request.player) else {
+    let player = request.player;
+    debug!(?player, edit = ?request.direction, "Edição de terreno solicitada");
+    let Ok((body, aim, Some(tools))) = players.get(player) else {
+        debug!(?player, "Edição sem jogador com ferramenta");
         return;
     };
     if tools.active != ToolId::Terrain {
+        debug!(?player, "Ferramenta de terreno inativa");
         return;
     }
 
@@ -145,9 +149,11 @@ pub(super) fn apply(
         request.direction,
         players.iter().map(|(body, ..)| body.translation),
     ) else {
+        debug!(?player, ?origin, ?direction, "Edição sem terreno na mira");
         return;
     };
-    if preview.blocked.is_some() {
+    if let Some(reason) = preview.blocked {
+        debug!(?player, cell = ?preview.cell, level = preview.level, ?reason, "Edição de terreno bloqueada");
         return;
     }
 
@@ -158,6 +164,7 @@ pub(super) fn apply(
     for sample in Terrain::samples(preview.cell) {
         if terrain.set_height(sample, height) {
             changes.mark_sample(sample);
+            debug!(?player, ?sample, height, "Altura do terreno atualizada");
         }
     }
 }

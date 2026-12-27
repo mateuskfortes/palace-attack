@@ -31,16 +31,27 @@ pub(in crate::gameplay::factory) fn interact_with_chest(
     match *request {
         ChestInteraction::Open { player } => {
             let Ok((body, aim)) = players.get(player) else {
+                debug!(
+                    ?player,
+                    "Abertura do baú ignorada: jogador inválido ou já com baú aberto"
+                );
                 return;
             };
             if let Some(chest) =
                 aimed_entity(&grid, body, aim).filter(|&entity| chests.contains(entity))
             {
+                debug!(?player, ?chest, "Baú aberto");
                 commands.entity(player).insert(OpenChest(chest));
+            } else {
+                debug!(
+                    ?player,
+                    "Abertura ignorada: nenhum baú na mira e ao alcance"
+                );
             }
         }
         ChestInteraction::Close { player } => {
             if let Ok(mut player) = commands.get_entity(player) {
+                debug!(player = ?player.id(), "Acesso ao baú encerrado");
                 player.remove::<OpenChest>();
             }
         }

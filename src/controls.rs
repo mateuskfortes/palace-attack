@@ -75,9 +75,14 @@ fn select_gamepad(selected: ResMut<SelectedGamepad>, gamepads: Query<Entity, Wit
     if selected.0.is_some_and(|entity| gamepads.contains(entity)) {
         return;
     }
-    selected
+    let previous = selected.0;
+    let current = gamepads.iter().min();
+    if selected
         .map_unchanged(|selected| &mut selected.0)
-        .set_if_neq(gamepads.iter().min());
+        .set_if_neq(current)
+    {
+        debug!(?previous, ?current, "Controle ativo alterado");
+    }
 }
 
 #[derive(SystemParam)]
@@ -121,6 +126,11 @@ pub(crate) fn set_cursor_captured(mut cursor: Mut<CursorOptions>, captured: bool
         CursorGrabMode::None
     };
     if cursor.grab_mode != grab_mode || cursor.visible == captured {
+        debug!(
+            ?grab_mode,
+            visible = !captured,
+            "Captura do cursor alterada"
+        );
         cursor.grab_mode = grab_mode;
         cursor.visible = !captured;
     }

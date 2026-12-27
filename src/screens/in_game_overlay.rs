@@ -104,8 +104,10 @@ fn close_chest_access(local: Option<Res<LocalSession>>, mut commands: Commands) 
 
 fn pause_game(mut time: ResMut<Time<Virtual>>) {
     time.pause();
+    debug!("Tempo da simulação pausado");
 }
 
 fn resume_game(mut time: ResMut<Time<Virtual>>) {
     time.unpause();
+    debug!("Tempo da simulação retomado");
 }

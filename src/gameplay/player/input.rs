@@ -96,6 +96,7 @@ pub(super) fn read_controls(
         jump: accepts_keyboard && keyboard.just_pressed(KeyCode::Space)
             || gamepad.is_some_and(|gamepad| gamepad.just_pressed(GamepadButton::South)),
     };
+    trace!(player = ?local.player, focused = window.focused, captured, movement = ?input.movement, look = ?input.look, jump = input.jump, use_tool = input.use_tool, "Entrada local processada");
 }
 
 #[cfg(test)]

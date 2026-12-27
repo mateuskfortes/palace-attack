@@ -298,6 +298,7 @@ fn attach_loaded_models(
     for (entity, model, &kind, has_scene) in &pending {
         match assets.get_load_states(model.0.id()) {
             Some((LoadState::Loaded, _, RecursiveDependencyLoadState::Loaded)) => {
+                debug!(?entity, model = ?model.0.path(), "Modelo da construção pronto");
                 if let Ok(placeholder) = placeholders.get(entity) {
                     commands.entity(placeholder.0).despawn();
                     commands.entity(entity).remove::<ModelPlaceholder>();

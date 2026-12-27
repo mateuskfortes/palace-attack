@@ -10,9 +10,11 @@ pub(super) fn sync(
     let (Ok(aim), Ok(camera)) = (players.get(local.player), cameras.get_mut(local.camera)) else {
         return;
     };
+    let rotation = aim.pitch_rotation();
+    trace!(player = ?local.player, camera = ?local.camera, ?rotation, "Rotação da câmera");
     camera
         .map_unchanged(|transform| &mut transform.rotation)
-        .set_if_neq(aim.pitch_rotation());
+        .set_if_neq(rotation);
 }
 
 #[cfg(test)]

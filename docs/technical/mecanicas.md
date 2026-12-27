@@ -50,3 +50,11 @@ Consulte este guia para os valores, controles e fluxos atuais do jogo. As regras
 - A fila de aquecimento termina quando todos os lotes são processados. Um lote com 6 segundos sem progresso é pulado e registrado no log. O tempo total depende dos lotes da partida.
 
 - Aqueça os modelos de construção em `Screen::Loading`, antes de gerar a partida. Use os handles já registrados em `BuildingModels` e processe lotes limitados em uma câmera com textura e camada de renderização próprias. A cena temporária usa apenas componentes visuais e não registra entidades na grade. Separe os modelos e enquadre a câmera usando os limites das malhas transformadas de cada lote. Mantenha as opções de renderização compatíveis com as da câmera de jogo.
+
+## Logs em desenvolvimento
+
+`cargo run` mostra os logs do jogo em tempo real no terminal, incluindo o nível `TRACE` dos módulos de `palace_attack`. Os registros incluem transições de tela e pausa, entrada e movimento, prévia e comandos de construção, aquecimento e modelos, inventários e decisões da logística. O transporte registra a célula, a entidade, o progresso de cada item, o caminho pelo coletor e o motivo de bloqueios.
+
+Para guardar uma sessão em arquivo e acompanhá-la ao mesmo tempo, use `NO_COLOR=1 cargo run 2>&1 | tee /tmp/palace-attack-dev.log`. Se `RUST_LOG` já estiver definido no ambiente, ele substitui o filtro padrão do Bevy. Use `RUST_LOG=info,palace_attack::gameplay::factory::logistics=trace cargo run` para acompanhar especificamente a logística em detalhe.
+
+Os logs por quadro e por passo de simulação geram bastante saída em partidas longas. O perfil release usa o filtro padrão do Bevy.

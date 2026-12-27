@@ -129,6 +129,7 @@ fn rotate(action: On<AdjustTool>, mut players: Query<(&Toolbelt, &mut BuildToolS
         && tools.active == ToolId::Build
     {
         state.quarter_turns = (state.quarter_turns + 1) % 4;
+        debug!(player = ?action.0, piece = state.kind.label(), turns = state.quarter_turns, "Peça girada");
     }
 }
 
@@ -156,9 +157,11 @@ fn use_tool(
         return;
     };
     let Some((kind, pose)) = preview.shown else {
+        debug!(?player, "Colocação ignorada: prévia invisível");
         return;
     };
     if kind != state.kind || pose.turn as u8 != state.quarter_turns {
+        debug!(?player, ?pose, "Colocação ignorada: prévia desatualizada");
         return;
     }
     commands.trigger(PlaceBuilding {
@@ -302,6 +305,12 @@ fn update_preview(
             },
         ),
     };
+    trace!(
+        piece = state.kind.label(),
+        ?pose,
+        feedback = message,
+        "Prévia de colocação"
+    );
     set_feedback(&mut feedback, message);
     if &material.0 != next_material {
         material.0 = next_material.clone();

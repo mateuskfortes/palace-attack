@@ -17,12 +17,13 @@ const CHEST_OUTPUT_INTERVAL: Duration = Duration::from_millis(500);
 const BELT_CELL_SECONDS: f32 = 1.0;
 const HOPPER_SECONDS: f32 = 0.25;
 
-#[derive(Component, Default)]
+#[derive(Component, Default, Debug)]
 pub(crate) struct TransportLoad {
     items: Vec<Cargo>,
     last_chest_release: Option<Duration>,
 }
 
+#[derive(Debug)]
 struct Cargo {
     item: ItemId,
     progress: f32,
@@ -80,17 +81,22 @@ fn neighbor(
     let mut passed_collector = false;
     loop {
         cell += step;
-        if cell.cmplt(IVec3::ZERO).any() {
+        let Some(entity) = (!cell.cmplt(IVec3::ZERO).any())
+            .then(|| grid.entity_at(cell.as_uvec3()))
+            .flatten()
+        else {
+            trace!(?cell, ?step, "Rota sem peça na célula");
             return None;
-        }
-        let entity = grid.entity_at(cell.as_uvec3())?;
+        };
         let Ok(collector) = collectors.get(entity) else {
             return Some((entity, passed_collector));
         };
         let axis = horizontal(collector.0);
         if step != axis && step != -axis {
+            trace!(?entity, ?cell, ?step, ?axis, "Coletor desalinhado");
             return None;
         }
+        trace!(?entity, ?cell, ?step, "Rota passa pelo coletor");
         passed_collector = true;
     }
 }
@@ -119,6 +125,7 @@ fn move_items(
     let now = time.elapsed();
     for (entity, placement, belt) in &carriers {
         let Ok(mut load) = loads.get_mut(entity) else {
+            trace!(?entity, "Peça sem componente de carga");
             continue;
         };
         let cell = placement.occupied_cells()[0];
@@ -134,21 +141,38 @@ fn move_items(
                 departures.push((cell, entity, output));
             }
         }
-        if let Some(belt) = belt
-            && load
-                .last_chest_release
-                .is_none_or(|last| now - last >= CHEST_OUTPUT_INTERVAL)
-            && load.can_receive(true)
-            && let Some((source, through_collector)) = neighbor(
-                &grid,
-                &collectors,
-                cell.as_ivec3(),
-                -horizontal(belt.input_xz()),
-            )
-            && through_collector
-            && chests.contains(source)
+        trace!(?entity, ?cell, ?now, ?load, topology = ?belt.map(|belt| belt.topology), input = ?belt.map(ConveyorBelt::input_xz), output = ?belt.map(|belt| belt.direction_xz), "Estado da carga");
+        let Some(belt) = belt else { continue };
+        if !load.can_receive(true) {
+            trace!(?entity, ?cell, "Entrada da esteira ocupada");
+            continue;
+        }
+        if load
+            .last_chest_release
+            .is_some_and(|last| now - last < CHEST_OUTPUT_INTERVAL)
         {
+            trace!(
+                ?entity,
+                ?cell,
+                "Aguardando intervalo entre retiradas do baú"
+            );
+            continue;
+        }
+        let Some((source, through_collector)) = neighbor(
+            &grid,
+            &collectors,
+            cell.as_ivec3(),
+            -horizontal(belt.input_xz()),
+        ) else {
+            continue;
+        };
+        if !chests.contains(source) {
+            continue;
+        }
+        if through_collector {
             feeds.push((cell, entity, source));
+        } else {
+            trace!(?source, target = ?entity, ?cell, "Saída do baú bloqueada: falta coletor");
         }
     }
 
@@ -158,9 +182,19 @@ fn move_items(
         let Some((target, through_collector)) =
             neighbor(&grid, &collectors, cell.as_ivec3(), output)
         else {
+            trace!(?source, ?cell, ?output, "Carga parada sem rota de saída");
             continue;
         };
-        if through_collector && let Ok(mut inventory) = chests.get_mut(target) {
+        if let Ok(mut inventory) = chests.get_mut(target) {
+            if !through_collector {
+                trace!(
+                    ?source,
+                    ?target,
+                    ?cell,
+                    "Entrada do baú bloqueada: falta coletor"
+                );
+                continue;
+            }
             let mut load = loads.get_mut(source).unwrap();
             if inventory
                 .bypass_change_detection()
@@ -168,25 +202,63 @@ fn move_items(
                 == 0
             {
                 inventory.set_changed();
-                load.items.remove(0);
+                let cargo = load.items.remove(0);
+                debug!(?source, ?target, ?cell, item = ?cargo.item, "Item depositado no baú");
+            } else {
+                trace!(
+                    ?source,
+                    ?target,
+                    ?cell,
+                    "Entrada do baú bloqueada: sem espaço"
+                );
             }
         } else if let Ok((_, _, belt)) = carriers.get(target) {
             if belt
                 .is_some_and(|belt| output != IVec3::NEG_Y && horizontal(belt.input_xz()) != output)
             {
+                trace!(
+                    ?source,
+                    ?target,
+                    ?cell,
+                    ?output,
+                    "Entrada da esteira aponta em outro sentido"
+                );
                 continue;
             }
             let Ok([mut from, mut to]) = loads.get_many_mut([source, target]) else {
+                trace!(
+                    ?source,
+                    ?target,
+                    ?cell,
+                    "Componentes de carga indisponíveis"
+                );
                 continue;
             };
             if to.can_receive(belt.is_some()) {
-                to.receive(from.items.remove(0).item);
+                let item = from.items.remove(0).item;
+                to.receive(item);
+                debug!(
+                    ?source,
+                    ?target,
+                    ?cell,
+                    ?item,
+                    "Item passou para a próxima peça"
+                );
+            } else {
+                trace!(?source, ?target, ?cell, "Próxima peça sem espaço");
             }
+        } else {
+            trace!(
+                ?source,
+                ?target,
+                ?cell,
+                "A peça de destino não recebe carga"
+            );
         }
     }
 
     feeds.sort_unstable_by_key(|(cell, ..)| (cell.x, cell.y, cell.z));
-    for (_, target, source) in feeds.drain(..) {
+    for (cell, target, source) in feeds.drain(..) {
         let mut load = loads.get_mut(target).unwrap();
         if load.can_receive(true)
             && let Ok(mut inventory) = chests.get_mut(source)
@@ -195,6 +267,20 @@ fn move_items(
         {
             load.receive(item);
             load.last_chest_release = Some(now);
+            debug!(
+                ?source,
+                ?target,
+                ?cell,
+                ?item,
+                "Item retirado do baú pelo coletor"
+            );
+        } else {
+            trace!(
+                ?source,
+                ?target,
+                ?cell,
+                "Retirada sem item disponível ou entrada ocupada"
+            );
         }
     }
 }

@@ -100,6 +100,7 @@ fn start_conveyor_animation(
         if !animation.nodes.is_empty()
             && let Ok(mut player) = players.get_mut(child)
         {
+            debug!(root = ?ready.entity, ?child, model = ?model.gltf.path(), clips = animation.nodes.len(), "Animação da esteira iniciada");
             for &node in &animation.nodes {
                 player.play(node).repeat();
             }

@@ -86,6 +86,7 @@ pub(super) fn update_conveyor_segments(
                 continue;
             };
             if belt.topology != topology {
+                debug!(?target, cell = ?occupied, ?direction, before = ?belt.topology, ?topology, "Topologia da esteira atualizada");
                 belt.topology = topology;
             }
         }
@@ -173,32 +174,50 @@ pub(super) fn place_building(
     mut changes: MessageWriter<BeltTopologyChanged>,
     mut hopper_changes: MessageWriter<HopperTopologyChanged>,
 ) {
-    let (Some(area), Ok((body, aim))) = (area, builders.get(request.builder)) else {
+    let builder = request.builder;
+    let kind = request.kind.label();
+    debug!(?builder, kind, turns = request.quarter_turns, expected = ?request.expected_pose, "Colocação solicitada");
+    let (Some(area), Ok((body, aim))) = (area, builders.get(builder)) else {
+        debug!(?builder, "Colocação ignorada: área ou jogador indisponível");
         return;
     };
     let (origin, direction) = aim.ray(body);
     let Some(target) = target_from_aim(&grid, origin, direction) else {
+        debug!(?builder, ?origin, ?direction, "Colocação sem alvo");
         return;
     };
     let Some((footprint, pose)) = selected_placement(request.kind, request.quarter_turns, target)
     else {
+        debug!(?builder, cell = ?target.cell, face = ?target.normal, "Alvo fora da grade de colocação");
         return;
     };
     if request
         .expected_pose
         .is_some_and(|expected| expected != pose)
     {
+        debug!(?builder, expected = ?request.expected_pose, ?pose, "A mira mudou desde a prévia");
         return;
     }
-    let Ok(entity) = grid.place(
+    let entity = match grid.place(
         &mut commands,
         footprint,
         pose,
         request.kind,
         (ChildOf(area.0), Name::new(request.kind.label())),
-    ) else {
-        return;
+    ) {
+        Ok(entity) => entity,
+        Err(reason) => {
+            debug!(
+                ?builder,
+                kind,
+                ?pose,
+                ?reason,
+                "Colocação rejeitada pela grade"
+            );
+            return;
+        }
     };
+    debug!(?builder, ?entity, kind, ?pose, "Peça colocada");
 
     let mut building = commands.entity(entity);
     match request.kind {
@@ -240,25 +259,32 @@ pub(super) fn remove_building(
     hoppers: Query<&Hopper>,
     mut hopper_changes: MessageWriter<HopperTopologyChanged>,
 ) {
-    let Ok((body, aim)) = builders.get(request.builder) else {
+    let builder = request.builder;
+    debug!(?builder, "Demolição solicitada");
+    let Ok((body, aim)) = builders.get(builder) else {
+        debug!(?builder, "Demolição sem jogador válido");
         return;
     };
     let (origin, direction) = aim.ray(body);
     let Some(target) = demolition_target(&grid, origin, direction) else {
+        debug!(?builder, ?origin, ?direction, "Demolição sem alvo");
         return;
     };
     let Some(entity) = target.entity else {
         return;
     };
     let Ok((placement, inventory, load)) = buildings.get(entity) else {
+        debug!(?entity, "Alvo não é uma construção demolível");
         return;
     };
     if inventory.is_some_and(|inventory| !inventory.is_empty())
         || load.is_some_and(|load| !load.is_empty())
     {
+        debug!(?entity, "Demolição bloqueada: contém itens");
         return;
     }
     if grid.supports_other_building(placement) {
+        debug!(?entity, "Demolição bloqueada: apoia outra construção");
         return;
     }
 
@@ -268,6 +294,7 @@ pub(super) fn remove_building(
     if hoppers.get(entity).is_ok() {
         hopper_changes.write(HopperTopologyChanged { cell: target.cell });
     }
+    debug!(?builder, ?entity, cell = ?target.cell, "Peça demolida");
     commands.entity(entity).despawn();
 }
 

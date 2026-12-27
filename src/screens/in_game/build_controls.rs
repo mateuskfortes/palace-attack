@@ -26,7 +26,7 @@ pub(super) fn plugin(app: &mut App) {
     .add_observer(select_tool);
 }
 
-#[derive(Clone, Copy, Component, Event)]
+#[derive(Clone, Copy, Debug, Component, Event)]
 enum ToolAction {
     Select(ToolId),
     Cycle { step: isize },
@@ -57,6 +57,7 @@ fn select_tool(
     let Ok(mut tools) = players.get_mut(local.player) else {
         return;
     };
+    debug!(player = ?local.player, tool = ?tools.active, action = ?*action, "Ação da ferramenta");
     match *action {
         ToolAction::Select(tool) => tools.active = tool,
         ToolAction::Cycle { step } => tools.active = tools.active.cycle(step),

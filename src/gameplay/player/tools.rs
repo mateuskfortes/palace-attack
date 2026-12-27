@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::gameplay::building::BuildKind;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ToolId {
     #[default]
     Build,

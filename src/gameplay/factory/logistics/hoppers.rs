@@ -62,6 +62,7 @@ pub(crate) fn update_segments(
             if let Ok(mut hopper) = hoppers.p1().get_mut(entity)
                 && hopper.segment != segment
             {
+                debug!(?entity, ?target, before = ?hopper.segment, ?segment, "Topologia do funil atualizada");
                 hopper.segment = segment;
             }
         }
