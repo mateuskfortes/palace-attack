@@ -1,4 +1,7 @@
-use bevy::prelude::*;
+use bevy::{
+    image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
+    prelude::*,
+};
 
 use crate::{gameplay::collision::MovementBounds, screens::Screen};
 
@@ -20,7 +23,19 @@ pub(super) fn spawn_test_area(
     mut grid: ResMut<WorldGrid>,
 ) {
     let terrain = Terrain::test_hill();
-    let terrain_material = materials.add(StandardMaterial::default());
+    let grass_texture = asset_server
+        .load_builder()
+        .with_settings(|settings: &mut ImageLoaderSettings| {
+            let mut sampler = ImageSamplerDescriptor::linear();
+            sampler.address_mode_u = ImageAddressMode::Repeat;
+            sampler.address_mode_v = ImageAddressMode::Repeat;
+            settings.sampler = ImageSampler::Descriptor(sampler);
+        })
+        .load("textures/world/terrain/meadow/grass_base_color.png");
+    let terrain_material = materials.add(StandardMaterial {
+        base_color_texture: Some(grass_texture),
+        ..default()
+    });
     let marker = meshes.add(Cylinder::new(0.24, 2.8));
     let marker_material = materials.add(Color::srgb_u8(0x28, 0x69, 0x83));
     let edge = GRID_WIDTH * 0.5;

@@ -10,6 +10,7 @@ use super::{
 };
 
 const SAMPLE_SIDE: usize = GRID_SIDE as usize + 1;
+const GRASS_TEXTURE_TILE_SIZE: f32 = 2.0;
 
 pub(super) struct Terrain {
     heights: Box<[f32]>,
@@ -138,6 +139,7 @@ impl Terrain {
         let side = CHUNK_SIDE + 1;
         let mut positions = Vec::new();
         let mut normals = Vec::new();
+        let mut uvs = Vec::new();
         let mut colors = Vec::new();
         let mut indices = Vec::new();
         let meadow_dark = Color::srgb_u8(0x70, 0x8C, 0x60).to_linear();
@@ -150,6 +152,10 @@ impl Terrain {
                 let xz = Self::world_xz(sample);
                 let height = self.height(sample);
                 positions.push([xz.x, height, xz.y]);
+                uvs.push([
+                    xz.x / GRASS_TEXTURE_TILE_SIZE,
+                    xz.y / GRASS_TEXTURE_TILE_SIZE,
+                ]);
                 let slope = [UVec2::X, UVec2::Y].map(|axis| {
                     let before = sample.saturating_sub(axis);
                     let after = (sample + axis).min(UVec2::splat(GRID_SIDE));
@@ -182,6 +188,7 @@ impl Terrain {
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
         .with_inserted_indices(Indices::U32(indices))
     }
