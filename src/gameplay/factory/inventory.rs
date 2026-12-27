@@ -34,6 +34,17 @@ impl Inventory {
         self.slots.get(index).copied().flatten()
     }
 
+    pub(crate) fn take_one(&mut self) -> Option<ItemId> {
+        let slot = self.slots.iter_mut().find(|slot| slot.is_some())?;
+        let stack = slot.as_mut().unwrap();
+        let item = stack.item;
+        stack.amount -= 1;
+        if stack.amount == 0 {
+            *slot = None;
+        }
+        Some(item)
+    }
+
     /// Adds as much as possible and returns the amount that did not fit.
     pub(crate) fn add(&mut self, item: ItemId, amount: u32) -> u32 {
         if amount == 0 {

@@ -3,6 +3,7 @@ use bevy::prelude::*;
 mod build_controls;
 mod building_models;
 pub(super) use building_models::BuildingModels;
+mod cargo_models;
 mod conveyor_animation;
 
 pub(super) struct InGamePlugin;
@@ -13,6 +14,7 @@ impl Plugin for InGamePlugin {
             building_models::plugin,
             conveyor_animation::plugin,
             build_controls::plugin,
+            cargo_models::plugin,
         ));
     }
 }

@@ -2,7 +2,10 @@ use bevy::prelude::*;
 
 use crate::gameplay::world::grid::{GRID_HEIGHT, WorldGrid};
 
+use super::flow::TransportLoad;
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[require(TransportLoad)]
 pub(crate) struct Hopper {
     pub(crate) segment: HopperSegment,
 }

@@ -3,8 +3,14 @@ use bevy::prelude::*;
 use crate::gameplay::{
     factory::{
         inventory::Inventory,
-        logistics::belts::{BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn},
         logistics::hoppers::{Hopper, HopperTopologyChanged},
+        logistics::{
+            belts::{
+                BeltCollector, BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn,
+                direction_from_turns,
+            },
+            flow::TransportLoad,
+        },
         storage::chest,
     },
     player::PlayerAim,
@@ -211,7 +217,10 @@ pub(super) fn place_building(
             hopper_changes.write(HopperTopologyChanged { cell: pose.start });
             building.insert(Hopper::default());
         }
-        BuildKind::Collector | BuildKind::WoodCube => {}
+        BuildKind::Collector => {
+            building.insert(BeltCollector(direction_from_turns(request.quarter_turns)));
+        }
+        BuildKind::WoodCube => {}
     }
 }
 
@@ -225,7 +234,7 @@ pub(super) fn remove_building(
     mut commands: Commands,
     grid: Res<WorldGrid>,
     builders: Query<(&Transform, &PlayerAim)>,
-    buildings: Query<(&GridPlacement, Option<&Inventory>), With<BuildKind>>,
+    buildings: Query<(&GridPlacement, Option<&Inventory>, Option<&TransportLoad>), With<BuildKind>>,
     belts: Query<&ConveyorBelt>,
     mut changes: MessageWriter<BeltTopologyChanged>,
     hoppers: Query<&Hopper>,
@@ -241,10 +250,12 @@ pub(super) fn remove_building(
     let Some(entity) = target.entity else {
         return;
     };
-    let Ok((placement, inventory)) = buildings.get(entity) else {
+    let Ok((placement, inventory, load)) = buildings.get(entity) else {
         return;
     };
-    if inventory.is_some_and(|inventory| !inventory.is_empty()) {
+    if inventory.is_some_and(|inventory| !inventory.is_empty())
+        || load.is_some_and(|load| !load.is_empty())
+    {
         return;
     }
     if grid.supports_other_building(placement) {
