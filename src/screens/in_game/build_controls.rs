@@ -31,11 +31,15 @@ enum ToolAction {
     Select(ToolId),
     Cycle { step: isize },
     Use,
+    Demolish,
     Adjust,
 }
 
 #[derive(Clone, Copy, Event)]
 pub(super) struct UseTool(pub(super) Entity);
+
+#[derive(Clone, Copy, Event)]
+pub(super) struct DemolishTool(pub(super) Entity);
 
 #[derive(Event)]
 struct AdjustTool(Entity);
@@ -62,6 +66,7 @@ fn select_tool(
         ToolAction::Select(tool) => tools.active = tool,
         ToolAction::Cycle { step } => tools.active = tools.active.cycle(step),
         ToolAction::Use => commands.trigger(UseTool(local.player)),
+        ToolAction::Demolish => commands.trigger(DemolishTool(local.player)),
         ToolAction::Adjust => commands.trigger(AdjustTool(local.player)),
     }
 }
@@ -82,22 +87,12 @@ fn tool_hotkeys(
     let previous = gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::LeftTrigger));
     let next = gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::RightTrigger));
     let step = isize::from(next) - isize::from(previous);
-    let selected = match (
-        keys.just_pressed(KeyCode::KeyQ),
-        keys.just_pressed(KeyCode::KeyE),
-        keys.just_pressed(KeyCode::KeyT),
-    ) {
-        (true, false, false) => Some(ToolId::Build),
-        (false, true, false) => Some(ToolId::Demolish),
-        (false, false, true) => Some(ToolId::Terrain),
-        _ if step != 0 => {
-            commands.trigger(ToolAction::Cycle { step });
-            None
-        }
-        _ => None,
-    };
-    if let Some(tool) = selected {
-        commands.trigger(ToolAction::Select(tool));
+    if keys.just_pressed(KeyCode::KeyQ) {
+        commands.trigger(ToolAction::Select(ToolId::Build));
+    } else if keys.just_pressed(KeyCode::KeyT) {
+        commands.trigger(ToolAction::Select(ToolId::Terrain));
+    } else if step != 0 {
+        commands.trigger(ToolAction::Cycle { step });
     }
     let piece_step = build::piece_step(gamepad, wheel.read().map(|event| (event.unit, event.y)));
     if piece_step != 0 {
@@ -110,9 +105,17 @@ fn tool_hotkeys(
     }
     if keys.just_pressed(KeyCode::KeyC)
         || input.get(local.player).is_ok_and(|input| input.use_tool)
-        || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::RightTrigger2))
+        || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::LeftTrigger2))
     {
         commands.trigger(ToolAction::Use);
+    }
+    if keys.just_pressed(KeyCode::KeyE)
+        || input
+            .get(local.player)
+            .is_ok_and(|input| input.demolish_tool)
+        || gamepad.is_some_and(|pad| pad.just_pressed(GamepadButton::RightTrigger2))
+    {
+        commands.trigger(ToolAction::Demolish);
     }
 }
 

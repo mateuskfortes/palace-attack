@@ -166,7 +166,6 @@ fn spawn_selectors(root: &mut ChildSpawnerCommands, font: Handle<Font>) {
             for (index, tool) in ToolId::ORDER.into_iter().enumerate() {
                 let label = match tool {
                     ToolId::Build => "Construção",
-                    ToolId::Demolish => "Demolição",
                     ToolId::Terrain => "Terreno",
                 };
                 row.spawn((
@@ -286,10 +285,11 @@ fn refresh_shortcuts(
 fn shortcuts(device: PromptDevice, tool: ToolId) -> (&'static str, &'static str, &'static str) {
     match device {
         PromptDevice::KeyboardMouse => (
-            "[Q] Construção  [E] Demolição  [T] Terreno\n[I] Inventário\n[Esc] Configurações",
+            "[Q] Construção  [T] Terreno\n[I] Inventário\n[Esc] Configurações",
             match tool {
-                ToolId::Build => "[Clique esq. / C] Colocar\n[R] Girar\n[Rodinha] Trocar peça",
-                ToolId::Demolish => "[Clique esq. / C] Remover",
+                ToolId::Build => {
+                    "[Clique esq. / C] Colocar\n[Clique dir. / E] Demolir\n[R] Girar\n[Rodinha] Trocar peça"
+                }
                 ToolId::Terrain => {
                     "[Clique esq. / C] Editar terreno\n[R] Alternar Elevar / Abaixar"
                 }
@@ -299,8 +299,7 @@ fn shortcuts(device: PromptDevice, tool: ToolId) -> (&'static str, &'static str,
         PromptDevice::Xbox => (
             "[LB / RB] Trocar ferramenta\n[Y] Inventário\n[Menu] Configurações",
             match tool {
-                ToolId::Build => "[RT] Colocar\n[B] Girar\n[D-pad ← / →] Trocar peça",
-                ToolId::Demolish => "[RT] Remover",
+                ToolId::Build => "[LT] Colocar  [RT] Demolir\n[B] Girar\n[D-pad ← / →] Trocar peça",
                 ToolId::Terrain => "[RT] Editar terreno\n[B] Alternar Elevar / Abaixar",
             },
             "\n[X] Abrir baú",

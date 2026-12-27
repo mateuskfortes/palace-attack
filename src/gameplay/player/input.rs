@@ -18,6 +18,7 @@ pub(crate) struct LocalInput {
     pub(super) look: Vec2,
     pub(super) jump: bool,
     pub(crate) use_tool: bool,
+    pub(crate) demolish_tool: bool,
 }
 
 fn apply_deadzone(value: Vec2) -> Vec2 {
@@ -93,10 +94,11 @@ pub(super) fn read_controls(
             Vec2::ZERO
         } + gamepad_look * STICK_LOOK_SPEED * sensitivity.gamepad * time.delta_secs(),
         use_tool: accepts_keyboard && mouse.just_pressed(MouseButton::Left),
+        demolish_tool: accepts_keyboard && mouse.just_pressed(MouseButton::Right),
         jump: accepts_keyboard && keyboard.just_pressed(KeyCode::Space)
             || gamepad.is_some_and(|gamepad| gamepad.just_pressed(GamepadButton::South)),
     };
-    trace!(player = ?local.player, focused = window.focused, captured, movement = ?input.movement, look = ?input.look, jump = input.jump, use_tool = input.use_tool, "Entrada local processada");
+    trace!(player = ?local.player, focused = window.focused, captured, movement = ?input.movement, look = ?input.look, jump = input.jump, use_tool = input.use_tool, demolish_tool = input.demolish_tool, "Entrada local processada");
 }
 
 #[cfg(test)]

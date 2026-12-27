@@ -6,12 +6,11 @@ use crate::gameplay::building::BuildKind;
 pub(crate) enum ToolId {
     #[default]
     Build,
-    Demolish,
     Terrain,
 }
 
 impl ToolId {
-    pub(crate) const ORDER: [Self; 3] = [Self::Build, Self::Demolish, Self::Terrain];
+    pub(crate) const ORDER: [Self; 2] = [Self::Build, Self::Terrain];
 
     pub(crate) fn cycle(self, step: isize) -> Self {
         let index = Self::ORDER.iter().position(|&tool| tool == self).unwrap();

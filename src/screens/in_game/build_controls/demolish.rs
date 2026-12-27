@@ -8,14 +8,14 @@ use crate::{
     screens::InGameOverlay,
 };
 
-use super::UseTool;
+use super::DemolishTool;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(use_tool);
 }
 
 fn use_tool(
-    action: On<UseTool>,
+    action: On<DemolishTool>,
     overlay: Res<State<InGameOverlay>>,
     tools: Query<&Toolbelt>,
     mut commands: Commands,
@@ -25,7 +25,7 @@ fn use_tool(
         return;
     }
     let Ok(tools) = tools.get(player) else { return };
-    if tools.active != ToolId::Demolish {
+    if tools.active != ToolId::Build {
         return;
     }
     commands.trigger(RemoveBuilding { builder: player });
@@ -39,7 +39,7 @@ mod tests {
     struct Removed(Option<Entity>);
 
     #[test]
-    fn demolition_only_emits_while_demolition_is_active() {
+    fn demolition_only_emits_while_build_tool_is_active() {
         let mut app = App::new();
         app.add_plugins(bevy::state::app::StatesPlugin)
             .init_state::<InGameOverlay>()
@@ -50,10 +50,10 @@ mod tests {
             .init_resource::<Removed>();
         let player = app.world_mut().spawn(Toolbelt::default()).id();
 
-        app.world_mut().trigger(UseTool(player));
+        app.world_mut().trigger(DemolishTool(player));
         assert_eq!(app.world().resource::<Removed>().0, None);
-        app.world_mut().get_mut::<Toolbelt>(player).unwrap().active = ToolId::Demolish;
-        app.world_mut().trigger(UseTool(player));
+        app.world_mut().get_mut::<Toolbelt>(player).unwrap().active = ToolId::Build;
+        app.world_mut().trigger(DemolishTool(player));
         app.world_mut().flush();
 
         assert_eq!(app.world().resource::<Removed>().0, Some(player));

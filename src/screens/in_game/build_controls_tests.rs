@@ -91,11 +91,9 @@ fn keyboard_hotkeys_select_rotate_and_use_the_active_tool() {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .reset_all();
-    for key in [KeyCode::KeyE, KeyCode::KeyC] {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-    }
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyE);
     app.update();
     app.world_mut().flush();
     assert_eq!(app.world().resource::<Requests>().removed, Some(player));
@@ -136,6 +134,21 @@ fn keyboard_selects_terrain_then_adjusts_and_applies_in_the_same_frame() {
 }
 
 #[test]
+fn mouse_right_action_demolishes_while_build_tool_is_active() {
+    let (mut app, player) = app_with_hotkeys();
+    app.world_mut()
+        .get_mut::<LocalInput>(player)
+        .unwrap()
+        .demolish_tool = true;
+
+    app.update();
+    app.world_mut().flush();
+
+    assert_eq!(app.world().resource::<Requests>().removed, Some(player));
+    assert!(app.world().resource::<Requests>().placed.is_none());
+}
+
+#[test]
 fn xbox_cycles_to_terrain_and_uses_the_selected_direction_once() {
     let (mut app, player) = app_with_hotkeys();
     app.world_mut().spawn((
@@ -149,7 +162,7 @@ fn xbox_cycles_to_terrain_and_uses_the_selected_direction_once() {
     for button in [
         GamepadButton::LeftTrigger,
         GamepadButton::East,
-        GamepadButton::RightTrigger2,
+        GamepadButton::LeftTrigger2,
     ] {
         gamepad.digital_mut().press(button);
     }
