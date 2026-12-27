@@ -81,7 +81,14 @@ impl ConveyorBelt {
 #[derive(Component)]
 pub(crate) struct BeltCollector(pub(crate) IVec2);
 
-pub(crate) fn direction_from_turns(quarter_turns: u8) -> IVec2 {
+impl BeltCollector {
+    pub(crate) fn new(quarter_turns: u8) -> Self {
+        // The opening of the collector GLB faces local +Z.
+        Self(direction_from_turns(quarter_turns % 4 + 1))
+    }
+}
+
+fn direction_from_turns(quarter_turns: u8) -> IVec2 {
     match quarter_turns % 4 {
         0 => IVec2::X,
         1 => IVec2::Y,

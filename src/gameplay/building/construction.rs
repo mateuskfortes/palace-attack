@@ -5,10 +5,7 @@ use crate::gameplay::{
         inventory::Inventory,
         logistics::hoppers::{Hopper, HopperTopologyChanged},
         logistics::{
-            belts::{
-                BeltCollector, BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn,
-                direction_from_turns,
-            },
+            belts::{BeltCollector, BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn},
             flow::TransportLoad,
         },
         storage::chest,
@@ -237,7 +234,7 @@ pub(super) fn place_building(
             building.insert(Hopper::default());
         }
         BuildKind::Collector => {
-            building.insert(BeltCollector(direction_from_turns(request.quarter_turns)));
+            building.insert(BeltCollector::new(request.quarter_turns));
         }
         BuildKind::WoodCube => {}
     }
@@ -355,6 +352,30 @@ pub(super) mod tests {
             chest::SLOT_COUNT
         );
         assert!(world.get::<Children>(chest).is_none());
+    }
+
+    #[test]
+    fn placed_collector_axis_matches_the_model_opening_in_each_rotation() {
+        for quarter_turns in 0..4 {
+            let (mut app, builder) = construction_app();
+            let world = app.world_mut();
+            world.trigger(PlaceBuilding {
+                builder,
+                kind: BuildKind::Collector,
+                quarter_turns,
+                expected_pose: None,
+            });
+            world.flush();
+
+            let collector = world
+                .resource::<WorldGrid>()
+                .entity_at(UVec3::new(16, 0, 16))
+                .unwrap();
+            let transform = world.get::<Transform>(collector).unwrap();
+            let axis = world.get::<BeltCollector>(collector).unwrap().0;
+            let model_opening = (transform.rotation * Vec3::Z).xz();
+            assert!(axis.as_vec2().abs_diff_eq(model_opening, 1e-6));
+        }
     }
 
     #[test]

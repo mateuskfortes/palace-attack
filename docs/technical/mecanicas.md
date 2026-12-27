@@ -37,7 +37,7 @@ Consulte este guia para os valores, controles e fluxos atuais do jogo. As regras
 
 - O baú só troca itens com esteiras através de um coletor alinhado entre os dois: o baú entrega uma unidade à esteira, e uma esteira que aponta de volta ao coletor deposita uma unidade no baú quando há espaço. O coletor não guarda itens nem adiciona espera. Em `gameplay/factory/logistics/flow.rs`, `CHEST_OUTPUT_INTERVAL` define 500 ms entre liberações de cada saída do baú e `BELT_CELL_SECONDS` define 1 s para percorrer uma célula de esteira.
 - A simulação de logística em `FixedUpdate` usa a entrada e a saída da esteira, inclusive nas curvas. Cargas aguardam na ponta quando a saída não tem destino compatível, a próxima esteira está cheia ou o baú não tem espaço. A demolição protege esteiras e funis carregados.
-- Coletores alinhados deixam o item passar no mesmo passo quando o destino tem espaço. Cada funil guarda uma unidade, aceita fluxo vindo de esteira ou funil acima e entrega para a célula abaixo quando ela pode receber.
+- O coletor usa o eixo Z local do modelo para alinhar a abertura com a rota na grade. Coletores alinhados deixam o item passar no mesmo passo quando o destino tem espaço. Cada funil guarda uma unidade, aceita fluxo vindo de esteira ou funil acima e entrega para a célula abaixo quando ela pode receber.
 - A apresentação lê o progresso da carga e move uma malha compartilhada sobre a esteira. O inventário continua sendo a fonte da quantidade armazenada.
 
 ## Inventário e itens de depuração

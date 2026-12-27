@@ -54,11 +54,11 @@ fn unit_flow_respects_direction_through_collectors_and_waits_for_space() {
     let mut inventory = Inventory::with_slots(1);
     assert_eq!(inventory.add(ItemId::Wood, 10), 0);
     let source = place(&mut app, 0, BuildKind::Chest, (StorageChest, inventory));
-    place(&mut app, 2, BuildKind::Collector, BeltCollector(IVec2::X));
+    place(&mut app, 2, BuildKind::Collector, BeltCollector::new(3));
     let first = place(&mut app, 3, BuildKind::Conveyor, ConveyorBelt::new(0));
-    let collector = place(&mut app, 4, BuildKind::Collector, BeltCollector(IVec2::X));
+    let collector = place(&mut app, 4, BuildKind::Collector, BeltCollector::new(3));
     let last = place(&mut app, 5, BuildKind::Conveyor, ConveyorBelt::new(2));
-    place(&mut app, 6, BuildKind::Collector, BeltCollector(IVec2::X));
+    place(&mut app, 6, BuildKind::Collector, BeltCollector::new(3));
 
     tick(&mut app, 1);
     assert_eq!(count(&app, source), 9);
