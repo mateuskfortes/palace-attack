@@ -4,6 +4,7 @@ use crate::gameplay::{
     factory::{
         inventory::Inventory,
         logistics::belts::{BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn},
+        logistics::hoppers::{Hopper, HopperTopologyChanged},
         storage::chest,
     },
     player::PlayerAim,
@@ -163,6 +164,7 @@ pub(super) fn place_building(
     area: Option<Res<BuildArea>>,
     builders: Query<(&Transform, &PlayerAim)>,
     mut changes: MessageWriter<BeltTopologyChanged>,
+    mut hopper_changes: MessageWriter<HopperTopologyChanged>,
 ) {
     let (Some(area), Ok((body, aim))) = (area, builders.get(request.builder)) else {
         return;
@@ -179,12 +181,8 @@ pub(super) fn place_building(
         &mut commands,
         footprint,
         pose,
-        request.kind.supports_construction(),
-        (
-            ChildOf(area.0),
-            Name::new(request.kind.label()),
-            request.kind,
-        ),
+        request.kind,
+        (ChildOf(area.0), Name::new(request.kind.label())),
     ) else {
         return;
     };
@@ -201,6 +199,10 @@ pub(super) fn place_building(
                 chest::StorageChest,
                 Inventory::with_slots(chest::SLOT_COUNT),
             ));
+        }
+        BuildKind::Hopper => {
+            hopper_changes.write(HopperTopologyChanged { cell: pose.start });
+            building.insert(Hopper::default());
         }
         BuildKind::Collector | BuildKind::WoodCube => {}
     }
@@ -219,6 +221,8 @@ pub(super) fn remove_building(
     buildings: Query<(&GridPlacement, Option<&Inventory>), With<BuildKind>>,
     belts: Query<&ConveyorBelt>,
     mut changes: MessageWriter<BeltTopologyChanged>,
+    hoppers: Query<&Hopper>,
+    mut hopper_changes: MessageWriter<HopperTopologyChanged>,
 ) {
     let Ok((body, aim)) = builders.get(request.builder) else {
         return;
@@ -242,6 +246,9 @@ pub(super) fn remove_building(
 
     if belts.get(entity).is_ok() {
         changes.write(BeltTopologyChanged { cell: target.cell });
+    }
+    if hoppers.get(entity).is_ok() {
+        hopper_changes.write(HopperTopologyChanged { cell: target.cell });
     }
     commands.entity(entity).despawn();
 }
@@ -291,6 +298,98 @@ pub(super) mod tests {
             chest::SLOT_COUNT
         );
         assert!(world.get::<Children>(chest).is_none());
+    }
+
+    #[test]
+    fn selective_support_allows_hoppers_but_rejects_wood_cubes() {
+        for (base, height) in [(BuildKind::Conveyor, 1), (BuildKind::Chest, 2)] {
+            let (mut app, builder) = construction_app();
+            let world = app.world_mut();
+            let place = |world: &mut World, kind, y| {
+                world.get_mut::<Transform>(builder).unwrap().translation = Vec3::new(0.5, y, 0.5);
+                world.trigger(PlaceBuilding {
+                    builder,
+                    kind,
+                    quarter_turns: 0,
+                });
+                world.flush();
+            };
+            place(world, base, 0.0);
+            let base_cell = UVec3::new(16, height - 1, 16);
+            let top_cell = base_cell + UVec3::Y;
+            let grid = |world: &World, cell| world.resource::<WorldGrid>().entity_at(cell);
+            let base_entity = grid(world, base_cell).unwrap();
+
+            place(world, BuildKind::WoodCube, height as f32);
+            assert_eq!(grid(world, top_cell), None);
+            place(world, BuildKind::Hopper, height as f32);
+            let hopper = grid(world, top_cell).unwrap();
+            assert!(world.get::<Hopper>(hopper).is_some());
+
+            // Aim from the side below the hopper so demolition hits the base first.
+            *world.get_mut::<PlayerAim>(builder).unwrap() = PlayerAim::default();
+            let body = Transform::from_xyz(0.5, 0.2 - crate::gameplay::PLAYER_HEIGHT, 3.0);
+            *world.get_mut::<Transform>(builder).unwrap() = body;
+            let (origin, direction) = PlayerAim::default().ray(&body);
+            assert_eq!(
+                demolition_target(world.resource::<WorldGrid>(), origin, direction)
+                    .and_then(|hit| hit.entity),
+                Some(base_entity)
+            );
+            world.trigger(RemoveBuilding { builder });
+            world.flush();
+            assert_eq!(grid(world, base_cell), Some(base_entity));
+        }
+    }
+
+    #[test]
+    fn hopper_segments_follow_their_own_neighbors_when_stacking_and_demolishing() {
+        use crate::gameplay::factory::logistics::hoppers::HopperSegment::{
+            Bottom, Middle, Solo, Top,
+        };
+
+        let (mut app, builder) = construction_app();
+        let base = UVec3::new(16, 0, 16);
+        let aim_down_from = |app: &mut App, height| {
+            app.world_mut()
+                .get_mut::<Transform>(builder)
+                .unwrap()
+                .translation = Vec3::new(0.5, height, 0.5);
+        };
+        let segment_at = |app: &App, height| {
+            let world = app.world();
+            let entity = world
+                .resource::<WorldGrid>()
+                .entity_at(base + UVec3::Y * height)?;
+            Some(world.get::<Hopper>(entity).unwrap().segment)
+        };
+
+        for height in 0..4 {
+            aim_down_from(&mut app, height as f32);
+            app.world_mut().trigger(PlaceBuilding {
+                builder,
+                kind: BuildKind::Hopper,
+                quarter_turns: 0,
+            });
+            app.update();
+            assert_eq!(
+                segment_at(&app, height),
+                Some(if height == 0 { Solo } else { Top })
+            );
+        }
+
+        assert_eq!(
+            [0, 1, 2, 3].map(|height| segment_at(&app, height)),
+            [Some(Bottom), Some(Middle), Some(Middle), Some(Top)]
+        );
+
+        aim_down_from(&mut app, 3.0);
+        app.world_mut().trigger(RemoveBuilding { builder });
+        app.update();
+        assert_eq!(
+            [0, 1, 2, 3].map(|height| segment_at(&app, height)),
+            [Some(Bottom), Some(Middle), Some(Top), None]
+        );
     }
 
     #[test]

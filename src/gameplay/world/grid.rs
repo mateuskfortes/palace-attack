@@ -7,6 +7,8 @@ use bevy::{
     prelude::*,
 };
 
+use crate::gameplay::building::BuildKind;
+
 use super::chunks::{CHUNK_HEIGHT, CHUNK_SIDE, ChunkLayer, address};
 
 use super::terrain::Terrain;
@@ -243,7 +245,7 @@ pub(crate) enum PlacementError {
 pub(super) struct GridCell {
     pub(super) entity: Entity,
     aim_top_fraction: f32,
-    supports_construction: bool,
+    kind: BuildKind,
     depends_on_support_below: bool,
     depends_on_terrain: bool,
 }
@@ -282,8 +284,8 @@ impl WorldGrid {
     }
 
     #[cfg(test)]
-    pub(crate) fn can_place(&self, footprint: &Footprint, pose: GridPose) -> bool {
-        self.validate_placement(footprint, pose).is_ok()
+    pub(crate) fn can_place(&self, footprint: &Footprint, pose: GridPose, kind: BuildKind) -> bool {
+        self.validate_placement(footprint, pose, kind).is_ok()
     }
 
     pub(crate) fn place(
@@ -291,10 +293,10 @@ impl WorldGrid {
         commands: &mut Commands,
         footprint: &Footprint,
         pose: GridPose,
-        supports_construction: bool,
+        kind: BuildKind,
         bundle: impl Bundle,
     ) -> Result<Entity, PlacementError> {
-        self.validate_placement(footprint, pose)?;
+        self.validate_placement(footprint, pose, kind)?;
         let cells: Arc<[UVec3]> = pose.cells(footprint).collect();
         let entity = commands
             .spawn((
@@ -302,6 +304,7 @@ impl WorldGrid {
                     cells: Arc::clone(&cells),
                 },
                 pose.transform(footprint),
+                kind,
                 bundle,
             ))
             .id();
@@ -312,7 +315,7 @@ impl WorldGrid {
                 slot,
                 GridCell {
                     entity,
-                    supports_construction,
+                    kind,
                     depends_on_support_below: false,
                     depends_on_terrain: false,
                     aim_top_fraction: if cell.y - pose.start.y + 1 == footprint.size.y {
@@ -345,6 +348,7 @@ impl WorldGrid {
         &self,
         footprint: &Footprint,
         pose: GridPose,
+        kind: BuildKind,
     ) -> Result<(), PlacementError> {
         if !pose.fits(footprint) {
             return Err(PlacementError::OutsideGrid);
@@ -370,7 +374,7 @@ impl WorldGrid {
             if cell.y == 0
                 || !self
                     .occupant(cell - UVec3::Y)
-                    .is_some_and(|occupant| occupant.supports_construction)
+                    .is_some_and(|occupant| occupant.kind.supports(kind))
             {
                 return Err(PlacementError::Unsupported);
             }
@@ -390,10 +394,7 @@ impl WorldGrid {
 
     pub(in crate::gameplay) fn supports_other_building(&self, placement: &GridPlacement) -> bool {
         placement.occupied_cells().iter().any(|&cell| {
-            let Some(base) = self
-                .occupant(cell)
-                .filter(|base| base.supports_construction)
-            else {
+            let Some(base) = self.occupant(cell) else {
                 return false;
             };
             self.occupant(cell + UVec3::Y)

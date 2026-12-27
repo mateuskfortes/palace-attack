@@ -3,6 +3,8 @@ pub(crate) mod placement;
 
 use bevy::prelude::*;
 
+use crate::gameplay::factory::logistics::hoppers::{self, HopperTopologyChanged};
+
 pub(crate) use construction::{PlaceBuilding, RemoveBuilding};
 
 #[cfg(test)]
@@ -11,11 +13,18 @@ pub(crate) use construction::tests::construction_app;
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ConveyorTopology;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct HopperTopology;
+
 pub(super) fn plugin(app: &mut App) {
     app.add_message::<construction::BeltTopologyChanged>()
+        .add_message::<HopperTopologyChanged>()
         .add_systems(
             Update,
-            construction::update_conveyor_segments.in_set(ConveyorTopology),
+            (
+                construction::update_conveyor_segments.in_set(ConveyorTopology),
+                hoppers::update_segments.in_set(HopperTopology),
+            ),
         )
         .add_observer(construction::place_building)
         .add_observer(construction::remove_building);
@@ -28,6 +37,13 @@ pub(crate) enum BuildKind {
     Chest,
     Collector,
     WoodCube,
+    Hopper,
+}
+
+enum ConstructionSupport {
+    None,
+    All,
+    Only(&'static [BuildKind]),
 }
 
 impl BuildKind {
@@ -37,13 +53,20 @@ impl BuildKind {
             Self::Chest => "Baú",
             Self::Collector => "Coletor de esteira",
             Self::WoodCube => "Cubo de madeira",
+            Self::Hopper => "Funil",
         }
     }
 
-    pub(crate) fn supports_construction(self) -> bool {
-        match self {
-            Self::WoodCube => true,
-            Self::Conveyor | Self::Chest | Self::Collector => false,
+    pub(crate) fn supports(self, above: Self) -> bool {
+        let rule = match self {
+            Self::WoodCube | Self::Hopper => ConstructionSupport::All,
+            Self::Conveyor | Self::Chest => ConstructionSupport::Only(&[Self::Hopper]),
+            Self::Collector => ConstructionSupport::None,
+        };
+        match rule {
+            ConstructionSupport::None => false,
+            ConstructionSupport::All => true,
+            ConstructionSupport::Only(allowed) => allowed.contains(&above),
         }
     }
 }
@@ -58,18 +81,12 @@ mod tests {
 
         use crate::gameplay::{
             factory::inventory::Inventory,
-            player::PlayerAim,
             world::grid::{Footprint, GridPose, GridTurn, WorldGrid},
         };
 
-        let mut app = App::new();
-        app.init_resource::<WorldGrid>()
-            .add_message::<construction::BeltTopologyChanged>()
-            .add_observer(construction::remove_building);
+        let (mut app, builder) = construction_app();
         let world = app.world_mut();
-        let mut aim = PlayerAim::default();
-        aim.pitch = -std::f32::consts::FRAC_PI_2;
-        let builder = world.spawn((Transform::from_xyz(0.5, 1.0, 0.5), aim)).id();
+        world.get_mut::<Transform>(builder).unwrap().translation = Vec3::new(0.5, 1.0, 0.5);
         let non_player = world
             .spawn((Transform::from_xyz(0.5, 1.0, 0.5), Inventory::default()))
             .id();
@@ -86,8 +103,8 @@ mod tests {
                             start,
                             turn: GridTurn::Zero,
                         },
-                        true,
                         BuildKind::WoodCube,
+                        (),
                     )
                     .unwrap()
                 })
@@ -158,8 +175,8 @@ mod tests {
                             start,
                             turn: GridTurn::Zero,
                         },
-                        true,
                         BuildKind::WoodCube,
+                        (),
                     )
                     .unwrap();
                 }
@@ -175,8 +192,8 @@ mod tests {
                         start: top,
                         turn: GridTurn::Clockwise90,
                     },
-                    false,
                     BuildKind::Collector,
+                    (),
                 )
                 .unwrap()
             })

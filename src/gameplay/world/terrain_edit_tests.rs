@@ -3,7 +3,10 @@ use std::f32::consts::FRAC_PI_2;
 use bevy::ecs::system::RunSystemOnce;
 
 use super::*;
-use crate::gameplay::world::grid::{Footprint, GridPose, GridTurn};
+use crate::gameplay::{
+    building::BuildKind,
+    world::grid::{Footprint, GridPose, GridTurn},
+};
 
 fn area(min: UVec2, max: UVec2, height: f32) -> App {
     let mut app = App::new();
@@ -71,7 +74,7 @@ fn place(app: &mut App, column: UVec2, y: u32) {
                     start: UVec3::new(column.x, y, column.y),
                     turn: GridTurn::Zero,
                 },
-                false,
+                BuildKind::Collector,
                 (),
             )
             .unwrap();
@@ -111,6 +114,7 @@ fn preview_and_edit_use_the_fractional_ray_hit_then_step_at_an_integer() {
             start: UVec3::new(cell.x, 2, cell.y),
             turn: GridTurn::Zero
         },
+        BuildKind::Collector,
     ));
 }
 

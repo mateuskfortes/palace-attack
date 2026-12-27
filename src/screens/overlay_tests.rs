@@ -10,6 +10,7 @@ use bevy::{
 use crate::{
     controls::{ControlsPlugin, capture_cursor},
     gameplay::{
+        building::BuildKind,
         factory::{
             self,
             inventory::Inventory,
@@ -83,7 +84,7 @@ fn place_chest(world: &mut World) -> Entity {
                     start: UVec3::new(center, 0, center - 3),
                     turn: GridTurn::Zero,
                 },
-                false,
+                BuildKind::Chest,
                 (StorageChest, Inventory::with_slots(SLOT_COUNT)),
             )
             .unwrap()

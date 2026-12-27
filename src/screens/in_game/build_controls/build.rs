@@ -25,11 +25,12 @@ use super::{
     layout::{BuildFeedback, ToolPreview},
 };
 
-const PIECES: [BuildKind; 4] = [
+const PIECES: [BuildKind; 5] = [
     BuildKind::Conveyor,
     BuildKind::Chest,
     BuildKind::Collector,
     BuildKind::WoodCube,
+    BuildKind::Hopper,
 ];
 
 #[derive(Clone, Copy, Component, Event)]
@@ -159,6 +160,7 @@ struct PreviewAssets {
     conveyor: Handle<Mesh>,
     chest: Handle<Mesh>,
     wood_cube: Handle<Mesh>,
+    hopper: Handle<Mesh>,
     valid: Handle<StandardMaterial>,
     invalid: Handle<StandardMaterial>,
 }
@@ -186,10 +188,12 @@ fn spawn_preview(
     let conveyor = meshes.add(Cuboid::new(0.94, 0.94, 0.94));
     let chest = meshes.add(Cuboid::new(1.94, 1.94, 1.94));
     let wood_cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let hopper = meshes.add(Cuboid::new(0.94, 0.94, 0.94));
     commands.insert_resource(PreviewAssets {
         conveyor: conveyor.clone(),
         chest,
         wood_cube,
+        hopper,
         valid: valid.clone(),
         invalid,
     });
@@ -261,11 +265,12 @@ fn update_preview(
         BuildKind::Conveyor | BuildKind::Collector => assets.conveyor.clone(),
         BuildKind::Chest => assets.chest.clone(),
         BuildKind::WoodCube => assets.wood_cube.clone(),
+        BuildKind::Hopper => assets.hopper.clone(),
     };
     if mesh.0 != next_mesh {
         mesh.0 = next_mesh;
     }
-    let (next_material, message) = match grid.validate_placement(footprint, pose) {
+    let (next_material, message) = match grid.validate_placement(footprint, pose, state.kind) {
         Ok(()) => (&assets.valid, ""),
         Err(error) => (
             &assets.invalid,

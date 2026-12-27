@@ -8,8 +8,9 @@ use bevy::{
 
 use crate::gameplay::{
     building::{BuildKind, ConveyorTopology, placement::footprint_for},
-    factory::logistics::belts::{
-        BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn, MODEL_HEIGHT,
+    factory::logistics::{
+        belts::{BeltTopology, ConveyorBelt, ConveyorSegment, CurveTurn, MODEL_HEIGHT},
+        hoppers::{Hopper, HopperSegment},
     },
     world::grid::CELL_SIZE,
 };
@@ -19,7 +20,8 @@ pub(super) fn plugin(app: &mut App) {
         Update,
         (queue_building_models, attach_loaded_models)
             .chain()
-            .after(ConveyorTopology),
+            .after(ConveyorTopology)
+            .after(crate::gameplay::building::HopperTopology),
     );
 }
 
@@ -117,11 +119,50 @@ const CONVEYOR_CATALOG: &[(ConveyorVariant, &str)] = &[
     ),
 ];
 
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum HopperVariant {
+    Solo,
+    Top,
+    Middle,
+    Bottom,
+}
+
+impl From<HopperSegment> for HopperVariant {
+    fn from(segment: HopperSegment) -> Self {
+        match segment {
+            HopperSegment::Solo => Self::Solo,
+            HopperSegment::Top => Self::Top,
+            HopperSegment::Middle => Self::Middle,
+            HopperSegment::Bottom => Self::Bottom,
+        }
+    }
+}
+
+const HOPPER_CATALOG: &[(HopperVariant, &str)] = &[
+    (
+        HopperVariant::Solo,
+        "models/final/factory/logistics/hoppers/wooden_hopper/hopper_solo.glb",
+    ),
+    (
+        HopperVariant::Top,
+        "models/final/factory/logistics/hoppers/wooden_hopper/hopper_top.glb",
+    ),
+    (
+        HopperVariant::Middle,
+        "models/final/factory/logistics/hoppers/wooden_hopper/hopper_middle.glb",
+    ),
+    (
+        HopperVariant::Bottom,
+        "models/final/factory/logistics/hoppers/wooden_hopper/hopper_bottom.glb",
+    ),
+];
+
 #[derive(Resource)]
 pub(in crate::screens) struct BuildingModels {
     conveyors: HashMap<ConveyorVariant, Handle<WorldAsset>>,
     chest: Handle<WorldAsset>,
     collector: Handle<WorldAsset>,
+    hoppers: HashMap<HopperVariant, Handle<WorldAsset>>,
     wood_cube_mesh: Handle<Mesh>,
     wood_cube_material: Handle<StandardMaterial>,
 }
@@ -136,6 +177,11 @@ impl BuildingModels {
                 (BuildKind::Chest, self.chest.clone()),
                 (BuildKind::Collector, self.collector.clone()),
             ])
+            .chain(
+                HOPPER_CATALOG
+                    .iter()
+                    .map(|(variant, _)| (BuildKind::Hopper, self.hoppers[variant].clone())),
+            )
     }
 
     pub(super) fn conveyor_scenes(
@@ -163,6 +209,10 @@ pub(super) fn load_building_models(
         collector: load_scene(
             "models/final/factory/logistics/collectors/wooden_belt_collector/wooden_belt_collector.glb",
         ),
+        hoppers: HOPPER_CATALOG
+            .iter()
+            .map(|&(variant, path)| (variant, load_scene(path)))
+            .collect(),
         wood_cube_mesh: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
         wood_cube_material: materials.add(StandardMaterial {
             base_color: Color::srgb(0.50, 0.25, 0.10),
@@ -176,11 +226,12 @@ fn queue_building_models(
     mut commands: Commands,
     models: Res<BuildingModels>,
     new_buildings: Query<(Entity, &BuildKind), Added<BuildKind>>,
+    changed_hoppers: Query<(Entity, &Hopper), Changed<Hopper>>,
     mut changed_belts: Query<(Entity, &ConveyorBelt, &mut Transform), Changed<ConveyorBelt>>,
 ) {
     for (entity, kind) in &new_buildings {
         match kind {
-            BuildKind::Conveyor => (),
+            BuildKind::Conveyor | BuildKind::Hopper => (),
             BuildKind::Chest => {
                 commands
                     .entity(entity)
@@ -201,6 +252,12 @@ fn queue_building_models(
         let model = models.conveyors[&ConveyorVariant::for_belt(belt)].clone();
         transform.rotation = conveyor_model_rotation(belt);
         commands.entity(entity).insert(PendingBuildingModel(model));
+    }
+    for (entity, hopper) in &changed_hoppers {
+        let variant = HopperVariant::from(hopper.segment);
+        commands
+            .entity(entity)
+            .insert(PendingBuildingModel(models.hoppers[&variant].clone()));
     }
 }
 

@@ -55,11 +55,18 @@ static CHEST: LazyLock<Footprint> = LazyLock::new(|| {
         .with_support_cells(vec![UVec3::ZERO, UVec3::X, UVec3::Z, UVec3::new(1, 0, 1)])
         .expect("as quatro células da base do baú são pontos de apoio")
 });
+static HOPPER: LazyLock<Footprint> = LazyLock::new(|| {
+    Footprint::rectangle(UVec3::ONE)
+        .expect("o funil cabe em uma célula")
+        .with_support_cells(vec![UVec3::ZERO])
+        .expect("a base do funil é um ponto de apoio")
+});
 
 pub(crate) fn footprint_for(kind: BuildKind) -> &'static Footprint {
     match kind {
         BuildKind::Conveyor => &CONVEYOR,
         BuildKind::Chest => &CHEST,
+        BuildKind::Hopper => &HOPPER,
         BuildKind::Collector | BuildKind::WoodCube => &SINGLE_CELL,
     }
 }
@@ -104,7 +111,7 @@ mod tests {
                             start,
                             turn: GridTurn::Zero,
                         },
-                        true,
+                        BuildKind::WoodCube,
                         (),
                     )
                     .unwrap()
@@ -121,7 +128,7 @@ mod tests {
         assert_eq!(hit.normal, IVec3::Y);
         let (footprint, pose) = selected_placement(BuildKind::WoodCube, 0, hit).unwrap();
         assert_eq!(pose.start, UVec3::new(16, 2, 8));
-        assert!(grid.can_place(footprint, pose));
+        assert!(grid.can_place(footprint, pose, BuildKind::WoodCube));
     }
 
     #[test]
@@ -140,7 +147,7 @@ mod tests {
                         start: cell,
                         turn: GridTurn::Zero,
                     },
-                    false,
+                    BuildKind::Conveyor,
                     (),
                 )
                 .unwrap()
@@ -155,7 +162,9 @@ mod tests {
         assert_eq!(hit.normal, IVec3::Y);
         let (footprint, pose) = selected_placement(BuildKind::WoodCube, 0, hit).unwrap();
         assert_eq!(pose.start, cell + UVec3::Y);
-        assert!(!grid.can_place(footprint, pose));
+        assert!(!grid.can_place(footprint, pose, BuildKind::WoodCube));
+        let (footprint, pose) = selected_placement(BuildKind::Hopper, 0, hit).unwrap();
+        assert!(grid.can_place(footprint, pose, BuildKind::Hopper));
 
         assert!(
             grid.raycast(Vec3::new(0.5, 0.6, 1.7), Vec3::NEG_Z, 5.0)
@@ -195,9 +204,10 @@ mod tests {
             BuildKind::Collector,
             BuildKind::Chest,
             BuildKind::WoodCube,
+            BuildKind::Hopper,
         ] {
             let (footprint, pose) = selected_placement(kind, 0, hit).unwrap();
-            assert!(grid.can_place(footprint, pose));
+            assert!(grid.can_place(footprint, pose, kind));
         }
     }
 }

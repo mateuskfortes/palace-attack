@@ -35,6 +35,12 @@ O clipe `ConveyorLoop` cobre 48 intervalos de quadro a 24 fps. As 39 nervuras ci
 
 O sistema de construção escolhe a curva base quando uma esteira seguinte aceita a saída; sem conexão válida, usa a variante `rounded_output` correspondente à mão da curva. A entrada mantém o encaixe normal. As quatro variantes são aquecidas antes da partida e cada uma registra seu clipe `ConveyorLoop`.
 
+## Funil de madeira
+
+A fonte editável está em `assets/models/blender/factory/logistics/hoppers/wooden_hopper/wooden_hopper.blend`. Os exports ficam em `assets/models/final/factory/logistics/hoppers/wooden_hopper/`: `hopper_solo.glb` para a peça avulsa, `hopper_top.glb` para o topo da coluna, `hopper_middle.glb` para os módulos internos e `hopper_bottom.glb` para a base. Cada módulo mede 1 × 1 × 1 m. O topo e o meio incluem a junção inferior; o meio também se encaixa com outro meio acima. A base termina a coluna com a saída inferior.
+
+O jogo escolhe a variante pela presença de outro funil na célula imediatamente acima ou abaixo. Assim, uma coluna de quatro usa topo, dois meios e base; adicionar ou remover módulos atualiza apenas os vizinhos verticais. As quatro variantes entram no aquecimento de modelos. A movimentação de itens pelo funil ainda não está implementada.
+
 ## Agente de modelagem no Blender
 
 Abra o Codex na raiz desta worktree em uma nova sessão, com o servidor MCP do Blender habilitado e o addon conectado. O agente [blender_modeler](../../.codex/agents/blender_modeler.toml) herda o acesso MCP da sessão principal. O projeto usa o servidor `blender` ou o alias `mcp_for_blender`. O agente confere a conexão e a cena antes de editar.

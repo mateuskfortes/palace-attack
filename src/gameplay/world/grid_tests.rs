@@ -21,7 +21,11 @@ fn place(
                 &mut commands,
                 &footprint,
                 GridPose { start, turn },
-                supports_construction,
+                if supports_construction {
+                    BuildKind::WoodCube
+                } else {
+                    BuildKind::Collector
+                },
                 (),
             )
         })

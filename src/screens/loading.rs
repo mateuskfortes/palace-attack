@@ -17,7 +17,6 @@ pub(super) use stage::WarmupConveyor;
 
 const CONFIRMATION_FRAMES: u8 = 5;
 const MAX_BATCH_IDLE: Duration = Duration::from_secs(6);
-const MAX_LOADING_TIME: Duration = Duration::from_secs(30);
 
 pub(super) struct LoadingPlugin;
 
@@ -58,7 +57,6 @@ struct Warmup {
     progress: BatchProgress,
     remaining: VecDeque<(BuildKind, Handle<WorldAsset>)>,
     active: Vec<Entity>,
-    started: Duration,
     watchdog: BatchWatchdog,
     incomplete: bool,
 }
@@ -152,7 +150,6 @@ fn start_loading(
         progress: BatchProgress::Loading,
         remaining,
         active,
-        started: now,
         watchdog,
         incomplete: false,
     });
@@ -169,16 +166,6 @@ fn advance_loading(
 ) {
     let Some(mut warmup) = warmup else { return };
     let now = time.elapsed();
-    if now - warmup.started >= MAX_LOADING_TIME {
-        warn!("Aquecimento atingiu o limite total. Abrindo a partida.");
-        log_skipped_models(&warmup.active, &layout);
-        for (_, model) in &warmup.remaining {
-            warn!("Modelo fora do aquecimento: {:?}", model.path());
-        }
-        next.set(Screen::InGame);
-        return;
-    }
-
     let previous_count = warmup.active.len();
     let (readiness, pending) = poll_batch(&mut commands, &assets, &layout, &mut warmup.active);
     warmup.incomplete |= warmup.active.len() < previous_count;
