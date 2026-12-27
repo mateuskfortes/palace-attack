@@ -6,11 +6,12 @@ use crate::gameplay::building::BuildKind;
 pub(crate) enum ToolId {
     #[default]
     Build,
+    EmptyHand,
     Terrain,
 }
 
 impl ToolId {
-    pub(crate) const ORDER: [Self; 2] = [Self::Build, Self::Terrain];
+    pub(crate) const ORDER: [Self; 3] = [Self::Build, Self::EmptyHand, Self::Terrain];
 
     pub(crate) fn cycle(self, step: isize) -> Self {
         let index = Self::ORDER.iter().position(|&tool| tool == self).unwrap();
@@ -44,7 +45,9 @@ mod tests {
 
     #[test]
     fn tool_cycle_wraps_in_both_directions() {
-        assert!(ToolId::Build.cycle(-1) == ToolId::Terrain);
+        assert!(ToolId::Build.cycle(1) == ToolId::EmptyHand);
+        assert!(ToolId::EmptyHand.cycle(1) == ToolId::Terrain);
         assert!(ToolId::Terrain.cycle(1) == ToolId::Build);
+        assert!(ToolId::Build.cycle(-1) == ToolId::Terrain);
     }
 }

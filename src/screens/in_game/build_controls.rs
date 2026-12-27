@@ -89,6 +89,8 @@ fn tool_hotkeys(
     let step = isize::from(next) - isize::from(previous);
     if keys.just_pressed(KeyCode::KeyQ) {
         commands.trigger(ToolAction::Select(ToolId::Build));
+    } else if keys.just_pressed(KeyCode::KeyV) {
+        commands.trigger(ToolAction::Select(ToolId::EmptyHand));
     } else if keys.just_pressed(KeyCode::KeyT) {
         commands.trigger(ToolAction::Select(ToolId::Terrain));
     } else if step != 0 {

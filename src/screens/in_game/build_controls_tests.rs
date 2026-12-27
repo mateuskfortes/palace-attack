@@ -149,6 +149,26 @@ fn mouse_right_action_demolishes_while_build_tool_is_active() {
 }
 
 #[test]
+fn empty_hand_tool_has_no_build_or_demolition_action() {
+    let (mut app, player) = app_with_hotkeys();
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::KeyV);
+    keys.press(KeyCode::KeyC);
+    keys.press(KeyCode::KeyE);
+
+    app.update();
+    app.world_mut().flush();
+
+    assert_eq!(
+        app.world().get::<Toolbelt>(player).unwrap().active,
+        crate::gameplay::player::ToolId::EmptyHand
+    );
+    let requests = app.world().resource::<Requests>();
+    assert!(requests.placed.is_none());
+    assert!(requests.removed.is_none());
+}
+
+#[test]
 fn xbox_cycles_to_terrain_and_uses_the_selected_direction_once() {
     let (mut app, player) = app_with_hotkeys();
     app.world_mut().spawn((
