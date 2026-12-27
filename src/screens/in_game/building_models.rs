@@ -392,6 +392,7 @@ mod tests {
                 builder,
                 kind,
                 quarter_turns: 0,
+                expected_pose: None,
             });
             world.flush();
         };

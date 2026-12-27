@@ -1,5 +1,7 @@
 use super::*;
 
+const TERRAIN_BOUNDARY_EPSILON: f32 = 1e-5;
+
 impl WorldGrid {
     pub(crate) fn raycast(
         &self,
@@ -65,7 +67,19 @@ impl WorldGrid {
             }
 
             if let Some(height) = self.terrain.as_ref().and_then(|terrain| {
-                terrain.ray_height(cell.as_uvec3().xz(), origin, direction, entry, limit)
+                // The stepped cell boundary and the terrain plane can round differently.
+                let terrain_limit = if axis == 1 {
+                    (limit + TERRAIN_BOUNDARY_EPSILON).min(max_distance)
+                } else {
+                    limit
+                };
+                terrain.ray_height(
+                    cell.as_uvec3().xz(),
+                    origin,
+                    direction,
+                    entry,
+                    terrain_limit,
+                )
             }) {
                 return Some(GridRayHit {
                     cell: UVec3::new(
@@ -206,6 +220,32 @@ fn construction_hit_normal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downward_aim_hits_flat_terrain_across_ray_steps() {
+        let mut terrain = Terrain::test_hill();
+        for z in 0..=GRID_SIDE {
+            for x in 0..=GRID_SIDE {
+                terrain.set_height(UVec2::new(x, z), 0.0);
+            }
+        }
+        let grid = WorldGrid {
+            terrain: Some(terrain),
+            ..default()
+        };
+        let origin = Vec3::new(0.35, 1.65, 0.65);
+        for step in 0..120 {
+            let direction = Vec3::new(step as f32 * 0.013, -1.0, -0.43).normalize();
+            let point = origin + direction * (-origin.y / direction.y);
+            let expected = WorldGrid::floor_target(point.xz()).unwrap().cell;
+            let hit = grid.raycast(origin, direction, 8.0);
+            assert_eq!(hit.map(|hit| hit.cell), Some(expected), "{direction:?}");
+            assert!(
+                grid.raycast(origin, direction, origin.distance(point) - 0.001)
+                    .is_none()
+            );
+        }
+    }
 
     #[test]
     fn low_construction_only_hits_its_side_or_top_within_the_cell_interval() {

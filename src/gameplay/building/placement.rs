@@ -34,12 +34,7 @@ pub(crate) fn target_from_aim(
         return direct_hit;
     }
 
-    let is_raised = |hit: &GridRayHit| hit.entity.is_some() || hit.cell.y > 0;
-    direct_hit.filter(is_raised).or_else(|| {
-        let endpoint = origin + direction * BUILD_REACH;
-        grid.raycast(endpoint, Vec3::NEG_Y, endpoint.y)
-            .filter(is_raised)
-    })
+    direct_hit.filter(|hit| hit.entity.is_some() || hit.cell.y > 0)
 }
 
 static SINGLE_CELL: LazyLock<Footprint> =
@@ -92,7 +87,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn level_aim_targets_top_of_stack_at_maximum_reach() {
+    fn level_aim_skips_stack_below_ray_at_maximum_reach() {
         use bevy::ecs::system::RunSystemOnce;
 
         let mut world = World::new();
@@ -123,7 +118,10 @@ mod tests {
             .unwrap();
 
         let grid = world.resource::<WorldGrid>();
-        let hit = target_from_aim(grid, origin, Vec3::NEG_Z).unwrap();
+        assert!(target_from_aim(grid, origin, Vec3::NEG_Z).is_none());
+
+        let aim = Vec3::new(0.5, 1.99, -7.2) - origin;
+        let hit = target_from_aim(grid, origin, aim).unwrap();
         assert_eq!(hit.entity, Some(top));
         assert_eq!(hit.normal, IVec3::Y);
         let (footprint, pose) = selected_placement(BuildKind::WoodCube, 0, hit).unwrap();

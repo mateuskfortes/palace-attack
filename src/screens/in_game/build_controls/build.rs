@@ -2,6 +2,7 @@ use bevy::{
     input::mouse::MouseScrollUnit,
     input_focus::tab_navigation::TabIndex,
     prelude::*,
+    transform::TransformSystems,
     ui_widgets::{Activate, observe},
 };
 
@@ -12,7 +13,7 @@ use crate::{
             placement::{selected_placement, target_from_aim},
         },
         player::{BuildToolState, LocalSession, PlayerAim, ToolId, Toolbelt},
-        world::grid::{CELL_SIZE, GridDebugLayer, PlacementError, WorldGrid},
+        world::grid::{CELL_SIZE, GridDebugLayer, GridPose, PlacementError, WorldGrid},
     },
     screens::{
         InGameOverlay, Screen,
@@ -48,6 +49,7 @@ pub(super) fn plugin(app: &mut App) {
             PostUpdate,
             update_preview
                 .in_set(ToolPreview)
+                .before(TransformSystems::Propagate)
                 .run_if(in_state(Screen::InGame)),
         );
 }
@@ -135,10 +137,12 @@ fn use_tool(
     overlay: Res<State<InGameOverlay>>,
     tools: Query<&Toolbelt>,
     states: Query<&BuildToolState>,
+    local: Res<LocalSession>,
+    previews: Query<&BuildPreview>,
     mut commands: Commands,
 ) {
     let player = action.0;
-    if *overlay.get() != InGameOverlay::Playing {
+    if *overlay.get() != InGameOverlay::Playing || player != local.player {
         return;
     }
     let Ok(tools) = tools.get(player) else { return };
@@ -148,10 +152,20 @@ fn use_tool(
     let Ok(state) = states.get(player) else {
         return;
     };
+    let Ok(preview) = previews.single() else {
+        return;
+    };
+    let Some((kind, pose)) = preview.shown else {
+        return;
+    };
+    if kind != state.kind || pose.turn as u8 != state.quarter_turns {
+        return;
+    }
     commands.trigger(PlaceBuilding {
         builder: player,
         kind: state.kind,
         quarter_turns: state.quarter_turns,
+        expected_pose: Some(pose),
     });
 }
 
@@ -165,8 +179,10 @@ struct PreviewAssets {
     invalid: Handle<StandardMaterial>,
 }
 
-#[derive(Component)]
-struct BuildPreview;
+#[derive(Component, Default)]
+struct BuildPreview {
+    shown: Option<(BuildKind, GridPose)>,
+}
 
 fn spawn_preview(
     mut commands: Commands,
@@ -199,7 +215,7 @@ fn spawn_preview(
     });
     commands.spawn((
         Name::new("Prévia de construção"),
-        BuildPreview,
+        BuildPreview::default(),
         Mesh3d(conveyor),
         MeshMaterial3d(valid),
         Transform::default(),
@@ -227,16 +243,19 @@ fn update_preview(
             &mut Mesh3d,
             &mut MeshMaterial3d<StandardMaterial>,
             &mut Visibility,
+            &mut BuildPreview,
         ),
         With<BuildPreview>,
     >,
 ) {
-    let (mut transform, mut mesh, mut material, mut visibility) = preview.into_inner();
+    let (mut transform, mut mesh, mut material, mut visibility, mut preview) = preview.into_inner();
     let Ok((tools, state)) = tools.get(local.player) else {
+        *preview = BuildPreview::default();
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
     if tools.active != ToolId::Build || *overlay.get() != InGameOverlay::Playing {
+        *preview = BuildPreview::default();
         visibility.set_if_neq(Visibility::Hidden);
         return;
     }
@@ -244,14 +263,15 @@ fn update_preview(
         let (origin, direction) = aim.ray(body);
         target_from_aim(&grid, origin, direction)
     });
-    let Some(target) = target else {
-        set_feedback(&mut feedback, "");
-        visibility.set_if_neq(Visibility::Hidden);
-        return;
-    };
-    let Some((footprint, pose)) = selected_placement(state.kind, state.quarter_turns, target)
-    else {
-        set_feedback(&mut feedback, "Fora da área de construção");
+    let placement = target.and_then(|hit| selected_placement(state.kind, state.quarter_turns, hit));
+    preview.shown = placement.map(|(_, pose)| (state.kind, pose));
+    let Some((footprint, pose)) = placement else {
+        let message = if target.is_some() {
+            "Fora da área de construção"
+        } else {
+            ""
+        };
+        set_feedback(&mut feedback, message);
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
@@ -297,11 +317,19 @@ fn set_feedback(text: &mut Text, message: &str) {
 }
 
 #[cfg(test)]
+pub(super) fn show_test_preview(world: &mut World, kind: BuildKind, pose: GridPose) {
+    world.spawn(BuildPreview {
+        shown: Some((kind, pose)),
+    });
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gameplay::world::grid::GridTurn;
 
     #[derive(Resource, Default)]
-    struct Placed(Option<(Entity, BuildKind, u8)>);
+    struct Placed(Option<(Entity, BuildKind, u8, Option<GridPose>)>);
 
     #[test]
     fn build_tool_keeps_its_state_and_emits_a_player_scoped_command() {
@@ -312,7 +340,12 @@ mod tests {
             .add_observer(rotate)
             .add_observer(use_tool)
             .add_observer(|event: On<PlaceBuilding>, mut placed: ResMut<Placed>| {
-                placed.0 = Some((event.builder, event.kind, event.quarter_turns));
+                placed.0 = Some((
+                    event.builder,
+                    event.kind,
+                    event.quarter_turns,
+                    event.expected_pose,
+                ));
             })
             .init_resource::<Placed>();
         let player = app
@@ -329,7 +362,17 @@ mod tests {
         app.world_mut().trigger(AdjustTool(player));
         app.world_mut().trigger(UseTool(player));
         app.world_mut().flush();
+        assert!(app.world().resource::<Placed>().0.is_none());
 
-        assert!(app.world().resource::<Placed>().0 == Some((player, BuildKind::Chest, 1)));
+        let pose = GridPose {
+            start: UVec3::ONE,
+            turn: GridTurn::Clockwise90,
+        };
+        show_test_preview(app.world_mut(), BuildKind::Chest, pose);
+        app.world_mut().trigger(UseTool(player));
+        app.world_mut().flush();
+        assert!(
+            app.world().resource::<Placed>().0 == Some((player, BuildKind::Chest, 1, Some(pose)))
+        );
     }
 }

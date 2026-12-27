@@ -129,7 +129,7 @@ impl Footprint {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum GridTurn {
     Zero = 0,
     Clockwise90 = 1,
@@ -160,7 +160,7 @@ impl GridTurn {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct GridPose {
     /// Minimum X, Y and Z of the occupied volume after rotation.
     pub(crate) start: UVec3,

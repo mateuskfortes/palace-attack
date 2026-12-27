@@ -5,9 +5,12 @@ use bevy::{
 };
 
 use crate::gameplay::{
-    building::{PlaceBuilding, RemoveBuilding},
+    building::{BuildKind, PlaceBuilding, RemoveBuilding},
     player::BuildToolState,
-    world::terrain_edit::{EditTerrain, TerrainDirection},
+    world::{
+        grid::{GridPose, GridTurn},
+        terrain_edit::{EditTerrain, TerrainDirection},
+    },
 };
 
 #[derive(Resource, Default)]
@@ -63,11 +66,21 @@ fn app_with_hotkeys() -> (App, Entity) {
 #[test]
 fn keyboard_hotkeys_select_rotate_and_use_the_active_tool() {
     let (mut app, player) = app_with_hotkeys();
-    for key in [KeyCode::KeyR, KeyCode::KeyC] {
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(key);
-    }
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyR);
+    app.update();
+    build::show_test_preview(
+        app.world_mut(),
+        BuildKind::Conveyor,
+        GridPose {
+            start: UVec3::ONE,
+            turn: GridTurn::Clockwise90,
+        },
+    );
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.reset_all();
+    keys.press(KeyCode::KeyC);
     app.update();
     app.world_mut().flush();
     assert!(

@@ -9,7 +9,7 @@ use crate::gameplay::{
     },
     player::PlayerAim,
     world::{
-        grid::{GridPlacement, WorldGrid},
+        grid::{GridPlacement, GridPose, WorldGrid},
         spawning::BuildArea,
     },
 };
@@ -155,6 +155,7 @@ pub(crate) struct PlaceBuilding {
     pub(crate) builder: Entity,
     pub(crate) kind: BuildKind,
     pub(crate) quarter_turns: u8,
+    pub(crate) expected_pose: Option<GridPose>,
 }
 
 pub(super) fn place_building(
@@ -177,6 +178,12 @@ pub(super) fn place_building(
     else {
         return;
     };
+    if request
+        .expected_pose
+        .is_some_and(|expected| expected != pose)
+    {
+        return;
+    }
     let Ok(entity) = grid.place(
         &mut commands,
         footprint,
@@ -280,6 +287,7 @@ pub(super) mod tests {
                 builder,
                 kind: BuildKind::Chest,
                 quarter_turns: 0,
+                expected_pose: None,
             });
             world.flush();
         };
@@ -290,6 +298,17 @@ pub(super) mod tests {
         assert_eq!(world.resource::<WorldGrid>().entity_at(cell), None);
 
         world.get_mut::<Transform>(builder).unwrap().translation.y = 0.0;
+        world.trigger(PlaceBuilding {
+            builder,
+            kind: BuildKind::Chest,
+            quarter_turns: 0,
+            expected_pose: Some(GridPose {
+                start: cell + UVec3::X,
+                turn: crate::gameplay::world::grid::GridTurn::Zero,
+            }),
+        });
+        world.flush();
+        assert_eq!(world.resource::<WorldGrid>().entity_at(cell), None);
         place(world, builder);
         let chest = world.resource::<WorldGrid>().entity_at(cell).unwrap();
         assert!(world.get::<chest::StorageChest>(chest).is_some());
@@ -311,6 +330,7 @@ pub(super) mod tests {
                     builder,
                     kind,
                     quarter_turns: 0,
+                    expected_pose: None,
                 });
                 world.flush();
             };
@@ -370,6 +390,7 @@ pub(super) mod tests {
                 builder,
                 kind: BuildKind::Hopper,
                 quarter_turns: 0,
+                expected_pose: None,
             });
             app.update();
             assert_eq!(
@@ -410,6 +431,7 @@ pub(super) mod tests {
                 builder,
                 kind: BuildKind::Conveyor,
                 quarter_turns,
+                expected_pose: None,
             });
             app.update();
             app.world().resource::<WorldGrid>().entity_at(cell).unwrap()
@@ -472,6 +494,7 @@ pub(super) mod tests {
                 builder,
                 kind: BuildKind::Conveyor,
                 quarter_turns,
+                expected_pose: None,
             });
             app.update();
             app.world().resource::<WorldGrid>().entity_at(cell).unwrap()
