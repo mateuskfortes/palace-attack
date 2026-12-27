@@ -67,6 +67,7 @@ cargo clippy --locked --all-targets
 
 ## Documentação
 
+- [Design da campanha](docs/design/campanha/README.md)
 - [Organização e convenções do projeto](AGENTS.md)
 - [Organização dos assets](docs/technical/assets.md)
 - [Versionamento](docs/technical/versioning.md)
